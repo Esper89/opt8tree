@@ -391,8 +391,6 @@ fn calc_parent_dist<S: SimdExt>(
     mean_lo.relaxed_narrow(mean_hi)
 }
 
-// TODO: improve handling of invalid voxel data
-
 #[simd]
 fn emit_octree<S: SimdExt, O: OctreeBuffer>(
     simd: S,
