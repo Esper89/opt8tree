@@ -84,6 +84,7 @@ mod test {
         pub octree: &'static Octree,
         pub grid: VoxelGrid,
         pub vanilla: Option<&'static Octree>,
+        pub rng: Option<VoxelGrid>,
     }
 
     impl OctreeCase {
@@ -95,18 +96,30 @@ mod test {
                         octree: include_octree!(concat!("../tests/cases/octree/", $name, ".bin")),
                         grid: include_voxel_grid!(concat!("../tests/cases/grid/", $name, ".bin")),
                         vanilla: None,
+                        rng: None,
                     }
                 };
-            }
 
-            macro_rules! include_vanilla_case {
-                ($name:literal $(,)?) => {
+                ($name:literal, VANILLA $(,)?) => {
                     OctreeCase {
                         name: $name,
                         octree: include_octree!(concat!("../tests/cases/octree/", $name, ".bin")),
                         grid: include_voxel_grid!(concat!("../tests/cases/grid/", $name, ".bin")),
                         vanilla: Some({
                             include_octree!(concat!("../tests/cases/vanilla/", $name, ".bin"))
+                        }),
+                        rng: None,
+                    }
+                };
+
+                ($name:literal, RNG $(,)?) => {
+                    OctreeCase {
+                        name: $name,
+                        octree: include_octree!(concat!("../tests/cases/octree/", $name, ".bin")),
+                        grid: include_voxel_grid!(concat!("../tests/cases/grid/", $name, ".bin")),
+                        vanilla: None,
+                        rng: Some({
+                            include_voxel_grid!(concat!("../tests/cases/rng/", $name, ".bin"))
                         }),
                     }
                 };
@@ -119,25 +132,31 @@ mod test {
                         octree: Octree::from_root_const::<1, 0>(),
                         grid: VoxelGrid::all(Voxel::new(1, 0)),
                         vanilla: None,
+                        rng: None,
                     },
                     include_case!("sphere"),
-                    include_vanilla_case!("big1"),
-                    include_vanilla_case!("big2"),
-                    include_vanilla_case!("big3"),
-                    include_vanilla_case!("big4"),
-                    include_vanilla_case!("terrain1"),
-                    include_vanilla_case!("terrain2"),
-                    include_vanilla_case!("terrain3"),
-                    include_vanilla_case!("terrain4"),
-                    include_vanilla_case!("terrain5"),
-                    include_vanilla_case!("terrain6"),
-                    include_vanilla_case!("terrain7"),
-                    include_vanilla_case!("terrain8"),
+                    include_case!("big1", VANILLA),
+                    include_case!("big2", VANILLA),
+                    include_case!("big3", VANILLA),
+                    include_case!("big4", VANILLA),
+                    include_case!("random1", RNG),
+                    include_case!("random2", RNG),
+                    include_case!("random3", RNG),
+                    include_case!("random4", RNG),
+                    include_case!("terrain1", VANILLA),
+                    include_case!("terrain2", VANILLA),
+                    include_case!("terrain3", VANILLA),
+                    include_case!("terrain4", VANILLA),
+                    include_case!("terrain5", VANILLA),
+                    include_case!("terrain6", VANILLA),
+                    include_case!("terrain7", VANILLA),
+                    include_case!("terrain8", VANILLA),
                     OctreeCase {
                         name: "empty",
                         octree: Octree::EMPTY,
                         grid: VoxelGrid::EMPTY,
                         vanilla: None,
+                        rng: None,
                     },
                 ]
             }

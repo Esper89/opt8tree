@@ -785,11 +785,23 @@ mod test {
     }
 
     #[test]
-    fn derasterize_shared_octree() {
+    fn derasterize_shared() {
         test_all_cpu_levels!(|cpu| {
             let mut scratch = DerasterScratch::new(cpu);
             for OctreeCase { name, grid, octree: expect, .. } in OctreeCase::all() {
                 let octree = super::derasterize::<SharedOctree>(&mut scratch, grid, alloc::Global);
+                assert_eq!(octree.nodes(), expect.nodes(), "{name} ({cpu:?})");
+            }
+        });
+    }
+
+    #[test]
+    fn derasterize_rng() {
+        test_all_cpu_levels!(|cpu| {
+            let mut scratch = DerasterScratch::new(cpu);
+            for OctreeCase { name, rng, octree: expect, .. } in OctreeCase::all() {
+                let Some(grid) = rng else { continue };
+                let octree = super::derasterize::<Box<Octree>>(&mut scratch, grid, alloc::Global);
                 assert_eq!(octree.nodes(), expect.nodes(), "{name} ({cpu:?})");
             }
         });
