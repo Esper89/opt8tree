@@ -59,7 +59,7 @@ pub mod error {
 mod test {
     use std::alloc;
     use super::*;
-    use crate::utils::test_all_cpu_levels;
+    use crate::{utils::test_all_cpu_levels, case::OctreeCase};
 
     #[test]
     fn raster_deraster_roundtrip() {
@@ -67,7 +67,7 @@ mod test {
             let mut voxels = VoxelGrid::EMPTY;
             let mut scratch = DerasterScratch::new(cpu);
 
-            for OctreeCase { name, octree, grid, .. } in OctreeCase::all() {
+            for OctreeCase { name, octree, grid, .. } in OctreeCase::test() {
                 rasterize(cpu, octree, &mut voxels);
                 let deraster = derasterize::<Box<Octree>>(&mut scratch, &voxels, alloc::Global);
                 assert_eq!(deraster.nodes(), octree.nodes(), "{name} ({cpu:?}) raster -> deraster");
@@ -78,6 +78,24 @@ mod test {
             }
         });
     }
+}
+
+#[doc(hidden)]
+#[cfg(feature = "__private_bench")]
+pub mod __private_bench {
+    //! This module is a private API for use only by this crate's own benchmarks.
+
+    use crate::utils::Cpu;
+
+    pub use crate::case::OctreeCase;
+
+    pub fn cpu_name(cpu: impl Cpu) -> &'static str { cpu.name() }
+}
+
+#[expect(missing_docs)]
+#[cfg(any(test, feature = "__private_bench"))]
+mod case {
+    use super::*;
 
     pub struct OctreeCase {
         pub name: &'static str,
@@ -88,78 +106,86 @@ mod test {
     }
 
     impl OctreeCase {
-        pub const fn all() -> &'static [OctreeCase] {
-            macro_rules! include_case {
-                ($name:literal $(,)?) => {
-                    OctreeCase {
-                        name: $name,
-                        octree: include_octree!(concat!("../tests/cases/octree/", $name, ".bin")),
-                        grid: include_voxel_grid!(concat!("../tests/cases/grid/", $name, ".bin")),
-                        vanilla: None,
-                        rng: None,
-                    }
-                };
+        #[cfg(test)]
+        pub const fn test() -> &'static [OctreeCase] {
+            &octree_cases![
+                solid("solid", 1),
+                custom("sphere"),
+                vanilla("big1"), vanilla("big2"), vanilla("big3"), vanilla("big4"),
+                rng("random1"), rng("random2"), rng("random3"), rng("random4"),
+                vanilla("terrain1"), vanilla("terrain2"), vanilla("terrain3"), vanilla("terrain4"),
+                vanilla("terrain5"), vanilla("terrain6"), vanilla("terrain7"), vanilla("terrain8"),
+                empty("empty"),
+            ]
+        }
 
-                ($name:literal, VANILLA $(,)?) => {
-                    OctreeCase {
-                        name: $name,
-                        octree: include_octree!(concat!("../tests/cases/octree/", $name, ".bin")),
-                        grid: include_voxel_grid!(concat!("../tests/cases/grid/", $name, ".bin")),
-                        vanilla: Some({
-                            include_octree!(concat!("../tests/cases/vanilla/", $name, ".bin"))
-                        }),
-                        rng: None,
-                    }
-                };
-
-                ($name:literal, RNG $(,)?) => {
-                    OctreeCase {
-                        name: $name,
-                        octree: include_octree!(concat!("../tests/cases/octree/", $name, ".bin")),
-                        grid: include_voxel_grid!(concat!("../tests/cases/grid/", $name, ".bin")),
-                        vanilla: None,
-                        rng: Some({
-                            include_voxel_grid!(concat!("../tests/cases/rng/", $name, ".bin"))
-                        }),
-                    }
-                };
-            }
-
-            const {
-                &[
-                    OctreeCase {
-                        name: "solid",
-                        octree: Octree::from_root_const::<1, 0>(),
-                        grid: VoxelGrid::all(Voxel::new(1, 0)),
-                        vanilla: None,
-                        rng: None,
-                    },
-                    include_case!("sphere"),
-                    include_case!("big1", VANILLA),
-                    include_case!("big2", VANILLA),
-                    include_case!("big3", VANILLA),
-                    include_case!("big4", VANILLA),
-                    include_case!("random1", RNG),
-                    include_case!("random2", RNG),
-                    include_case!("random3", RNG),
-                    include_case!("random4", RNG),
-                    include_case!("terrain1", VANILLA),
-                    include_case!("terrain2", VANILLA),
-                    include_case!("terrain3", VANILLA),
-                    include_case!("terrain4", VANILLA),
-                    include_case!("terrain5", VANILLA),
-                    include_case!("terrain6", VANILLA),
-                    include_case!("terrain7", VANILLA),
-                    include_case!("terrain8", VANILLA),
-                    OctreeCase {
-                        name: "empty",
-                        octree: Octree::EMPTY,
-                        grid: VoxelGrid::EMPTY,
-                        vanilla: None,
-                        rng: None,
-                    },
-                ]
-            }
+        #[cfg(feature = "__private_bench")]
+        pub const fn bench() -> &'static [OctreeCase] {
+            &octree_cases![
+                vanilla("terrain3"), solid("solid3", 126), vanilla("terrain6"), vanilla("terrain4"),
+                solid("solid8", 66), empty("empty5"), vanilla("big3"), empty("empty6"),
+                empty("empty8"), vanilla("terrain5"), empty("empty1"), empty("empty7"),
+                solid("solid6", 183), vanilla("terrain1"), solid("solid1", 1), empty("empty4"),
+                rng("random4"), vanilla("big1"), rng("random1"), vanilla("terrain7"),
+                solid("solid7", 93), vanilla("big2"), vanilla("terrain8"), solid("solid4", 15),
+                empty("empty2"), solid("solid5", 161), custom("sphere"), rng("random3"),
+                vanilla("big4"), vanilla("terrain2"), empty("empty3"), rng("random2"),
+                solid("solid2", 224),
+            ]
         }
     }
+
+    macro_rules! octree_cases {
+        [$($ty:ident($($t:tt)*)),* $(,)?] => { const { [$(octree_cases!(@impl $ty($($t)*))),*] } };
+
+        (@impl custom($name:literal $(,)?)) => {
+            OctreeCase {
+                name: $name,
+                octree: include_octree!(concat!("../tests/cases/octree/", $name, ".bin")),
+                grid: include_voxel_grid!(concat!("../tests/cases/grid/", $name, ".bin")),
+                vanilla: None, rng: None,
+            }
+        };
+
+        (@impl vanilla($name:literal $(,)?)) => {
+            OctreeCase {
+                name: $name,
+                octree: include_octree!(concat!("../tests/cases/octree/", $name, ".bin")),
+                grid: include_voxel_grid!(concat!("../tests/cases/grid/", $name, ".bin")),
+                vanilla: Some({
+                    include_octree!(concat!("../tests/cases/vanilla/", $name, ".bin"))
+                }),
+                rng: None,
+            }
+        };
+
+        (@impl rng($name:literal $(,)?)) => {
+            OctreeCase {
+                name: $name,
+                octree: include_octree!(concat!("../tests/cases/octree/", $name, ".bin")),
+                grid: include_voxel_grid!(concat!("../tests/cases/grid/", $name, ".bin")),
+                vanilla: None,
+                rng: Some(include_voxel_grid!(concat!("../tests/cases/rng/", $name, ".bin"))),
+            }
+        };
+
+        (@impl solid($name:literal, $mat:literal $(,)?)) => {
+            OctreeCase {
+                name: $name,
+                octree: Octree::from_root_const::<$mat, 0>(),
+                grid: VoxelGrid::all(Voxel::new($mat, 0)),
+                vanilla: None,
+                rng: None,
+            }
+        };
+
+        (@impl empty($name:literal $(,)?)) => {
+            OctreeCase {
+                name: $name,
+                octree: Octree::EMPTY, grid: VoxelGrid::EMPTY,
+                vanilla: None, rng: None,
+            }
+        };
+    }
+    use octree_cases;
 }

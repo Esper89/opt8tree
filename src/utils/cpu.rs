@@ -110,41 +110,24 @@ pub fn dispatch_cpu<R>(level: CpuLevel, dispatch: impl CpuDispatch<Output = R>) 
 /// set level of the current CPU.
 ///
 /// This is useful for tests.
-pub fn dispatch_cpu_all(dispatch: impl CpuDispatch<Output = ()> + Clone) {
+pub fn dispatch_cpu_all<F>(mut dispatch: F) where for<'f> &'f mut F: CpuDispatch<Output = ()> {
     let level = CpuLevel::detect();
+    dispatch.dispatch(CpuImpl(fearless_simd::Fallback::new()));
 
-    cfg_select! {
-        any(target_arch = "x86", target_arch = "x86_64") => {
-            if let Some(simd) = level.simd.as_avx512() {
-                dispatch.clone().dispatch(CpuImpl(simd));
-            }
-            if let Some(simd) = level.simd.as_avx2() {
-                dispatch.clone().dispatch(CpuImpl(simd));
-            }
-            if let Some(simd) = level.simd.as_sse4_2() {
-                dispatch.clone().dispatch(CpuImpl(simd));
-            }
-            if let Some(simd) = level.simd.as_sse2() {
-                dispatch.clone().dispatch(CpuImpl(simd));
-            }
-        },
-
-        target_arch = "aarch64" => {
-            if let Some(simd) = level.simd.as_neon() {
-                dispatch.clone().dispatch(CpuImpl(simd));
-            }
-        },
-
-        all(target_arch = "wasm32", target_feature = "simd128") => {
-            if let Some(simd) = level.simd.as_wasm_simd128() {
-                dispatch.clone().dispatch(CpuImpl(simd));
-            }
-        },
-
-        _ => { },
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
+        if let Some(simd) = level.simd.as_sse2() { dispatch.dispatch(CpuImpl(simd)); }
+        if let Some(simd) = level.simd.as_sse4_2() { dispatch.dispatch(CpuImpl(simd)); }
+        if let Some(simd) = level.simd.as_avx2() { dispatch.dispatch(CpuImpl(simd)); }
+        if let Some(simd) = level.simd.as_avx512() { dispatch.dispatch(CpuImpl(simd)); }
     }
 
-    dispatch.dispatch(CpuImpl(fearless_simd::Fallback::new()));
+    #[cfg(target_arch = "aarch64")] {
+        if let Some(simd) = level.simd.as_neon() { dispatch.dispatch(CpuImpl(simd)); }
+    }
+
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))] {
+        if let Some(simd) = level.simd.as_wasm_simd128() { dispatch.dispatch(CpuImpl(simd)); }
+    }
 }
 
 #[cfg(test)]
@@ -152,11 +135,7 @@ macro_rules! test_all_cpu_levels {
     (|$cpu:ident| $expr:expr) => {{
         struct __TestAllCpuLevelsImpl;
 
-        impl ::core::clone::Clone for __TestAllCpuLevelsImpl {
-            fn clone(&self) -> Self { __TestAllCpuLevelsImpl }
-        }
-
-        impl $crate::utils::CpuDispatch for __TestAllCpuLevelsImpl {
+        impl $crate::utils::CpuDispatch for &mut __TestAllCpuLevelsImpl {
             type Output = ();
             fn dispatch(self, $cpu: impl $crate::utils::Cpu) { $expr }
         }

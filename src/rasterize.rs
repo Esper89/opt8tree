@@ -120,13 +120,13 @@ impl RasterizeNode for [Voxel; 8] {
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::{utils::test_all_cpu_levels, test::OctreeCase};
+    use crate::{utils::test_all_cpu_levels, case::OctreeCase};
 
     #[test]
     fn rasterize() {
         test_all_cpu_levels!(|cpu| {
             let mut grid = VoxelGrid::EMPTY;
-            for OctreeCase { name, octree, grid: expect, .. } in OctreeCase::all() {
+            for OctreeCase { name, octree, grid: expect, .. } in OctreeCase::test() {
                 super::rasterize(cpu, octree, &mut grid);
                 assert_eq!(&grid, expect, "{name} ({cpu:?})");
             }
@@ -137,7 +137,7 @@ mod test {
     fn rasterize_vanilla() {
         test_all_cpu_levels!(|cpu| {
             let mut grid = VoxelGrid::EMPTY;
-            for OctreeCase { name, vanilla, grid: expect, .. } in OctreeCase::all() {
+            for OctreeCase { name, vanilla, grid: expect, .. } in OctreeCase::test() {
                 let Some(octree) = vanilla else { continue };
                 super::rasterize(cpu, octree, &mut grid);
                 assert_eq!(&grid, expect, "{name} ({cpu:?})");

@@ -771,13 +771,13 @@ mod reverse_emit_shared_octree {
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::{utils::test_all_cpu_levels, test::OctreeCase};
+    use crate::{utils::test_all_cpu_levels, case::OctreeCase};
 
     #[test]
     fn derasterize() {
         test_all_cpu_levels!(|cpu| {
             let mut scratch = DerasterScratch::new(cpu);
-            for OctreeCase { name, grid, octree: expect, .. } in OctreeCase::all() {
+            for OctreeCase { name, grid, octree: expect, .. } in OctreeCase::test() {
                 let octree = super::derasterize::<Box<Octree>>(&mut scratch, grid, alloc::Global);
                 assert_eq!(octree.nodes(), expect.nodes(), "{name} ({cpu:?})");
             }
@@ -788,7 +788,7 @@ mod test {
     fn derasterize_shared() {
         test_all_cpu_levels!(|cpu| {
             let mut scratch = DerasterScratch::new(cpu);
-            for OctreeCase { name, grid, octree: expect, .. } in OctreeCase::all() {
+            for OctreeCase { name, grid, octree: expect, .. } in OctreeCase::test() {
                 let octree = super::derasterize::<SharedOctree>(&mut scratch, grid, alloc::Global);
                 assert_eq!(octree.nodes(), expect.nodes(), "{name} ({cpu:?})");
             }
@@ -799,7 +799,7 @@ mod test {
     fn derasterize_rng() {
         test_all_cpu_levels!(|cpu| {
             let mut scratch = DerasterScratch::new(cpu);
-            for OctreeCase { name, rng, octree: expect, .. } in OctreeCase::all() {
+            for OctreeCase { name, rng, octree: expect, .. } in OctreeCase::test() {
                 let Some(grid) = rng else { continue };
                 let octree = super::derasterize::<Box<Octree>>(&mut scratch, grid, alloc::Global);
                 assert_eq!(octree.nodes(), expect.nodes(), "{name} ({cpu:?})");
