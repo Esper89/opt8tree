@@ -197,7 +197,7 @@ impl Octree {
     /// is not a multiple of 4 bytes, this will panic at compile-time.
     pub const fn from_byte_array<const N: usize>(bytes: &[u8; N]) -> &Self {
         let len = const {
-            assert!(N % 4 == 0, "octree size must be a multiple of 4 bytes");
+            assert!(N.is_multiple_of(4), "octree size must be a multiple of 4 bytes");
             let len = N / 4;
             assert!(len != 0 && len <= u16::MAX as usize, "invalid octree length");
             len
@@ -217,7 +217,7 @@ impl Octree {
     /// is not a multiple of 4 bytes, this will panic at compile-time.
     pub const fn from_byte_array_mut<const N: usize>(bytes: &mut [u8; N]) -> &mut Self {
         let len = const {
-            assert!(N % 4 == 0, "octree size must be a multiple of 4 bytes");
+            assert!(N.is_multiple_of(4), "octree size must be a multiple of 4 bytes");
             let len = N / 4;
             assert!(len != 0 && len <= u16::MAX as usize, "invalid octree length");
             len
@@ -236,7 +236,7 @@ impl Octree {
         bytes: Box<[u8; N], A>,
     ) -> Box<Octree, A> {
         let len = const {
-            assert!(N % 4 == 0, "octree size must be a multiple of 4 bytes");
+            assert!(N.is_multiple_of(4), "octree size must be a multiple of 4 bytes");
             let len = N / 4;
             assert!(len != 0 && len <= u16::MAX as usize, "invalid octree length");
             len
