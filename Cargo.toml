@@ -1,9 +1,9 @@
 [package]
-name = "sn-terrain"
+name = "opt8tree"
 version = "0.0.0"
 edition = "2024"
 description = "Subnautica modding tools for terrain editing and patching"
-repository = "https://github.com/Esper89/sn-terrain"
+repository = "https://github.com/Esper89/opt8tree"
 license = "AGPL-3.0-only"
 keywords = ["subnautica", "modding", "terrain", "octrees"]
 categories = ["game-development"]
@@ -45,6 +45,6 @@ thiserror = "2.0"
 triomphe = "=0.1.17"
 
 [dev-dependencies]
-sn-terrain = { path = ".", features = ["__private_bench"] }
+opt8tree = { path = ".", features = ["__private_bench"] }
 criterion = "0.8"
 rand = "=0.10.4"

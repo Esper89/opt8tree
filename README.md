@@ -1,6 +1,6 @@
-# `sn-terrain`
+# `opt8tree`
 
-This project is a Rust library crate containing Subnautica modding tools for terrain editing and
+`opt8tree` is a Rust library crate containing Subnautica modding tools for terrain editing and
 patching.
 
 ## License
