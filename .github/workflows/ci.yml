@@ -1,0 +1,43 @@
+name: CI
+on:
+    push:
+        branches: ["master"]
+    pull_request:
+        branches: ["master"]
+env:
+    CARGO_TERM_COLOR: always
+    CARGO_BUILD_WARNINGS: deny
+jobs:
+    build:
+        permissions:
+            contents: read
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+          - uses: dtolnay/rust-toolchain@stable
+          - name: Build
+            run: cargo +stable build --all-features --verbose
+          - name: Lint
+            run: cargo +stable clippy --all-features --verbose
+          - name: Test
+            run: cargo +stable test --all-features --verbose
+          - name: Doc
+            run: cargo +stable doc --all-features --verbose
+          - uses: actions/upload-pages-artifact@v3
+            with:
+                path: target/doc
+    deploy:
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        needs: build
+        permissions:
+            contents: read
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        runs-on: ubuntu-latest
+        steps:
+            - name: Deploy
+              id: deployment
+              uses: actions/deploy-pages@v5

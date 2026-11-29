@@ -1,7 +1,7 @@
 # `opt8tree`
 
 `opt8tree` is a Rust library crate containing Subnautica modding tools for terrain editing and
-patching.
+patching. Check out the [API documentation] to see what it has to offer.
 
 ## License
 
@@ -22,3 +22,5 @@ Additional permission under GNU AGPL version 3 section 7
 If you modify this Program, or any covered work, by linking or combining it with Subnautica (or a
 modified version of that program), containing parts covered by the terms of its license, the
 licensors of this Program grant you additional permission to convey the resulting work.
+
+[API documentation]: https://esper89.github.io/opt8tree/opt8tree/index.html
