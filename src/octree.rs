@@ -445,10 +445,15 @@ impl Octree {
     pub fn node_children(&self, node: &Octnode) -> Option<&[Octnode; 8]> {
         debug_assert!(self.nodes.element_offset(node).is_some(), "node is not in octree");
 
-        if node.mat == 0 || node.dist == 0 || node.child == 0 {
-            None
+        let child = node.child as usize;
+        if child != 0 && child + 8 <= self.nodes.len() && node.mat != 0 && node.dist != 0 {
+            // SAFETY: `child + 8` is at most `self.nodes.len()`, so this is always in-bounds.
+            let children = unsafe { self.nodes.get_unchecked(child..child + 8) };
+
+            // SAFETY: The length of `children` is always exactly 8 nodes.
+            unsafe { Some(&*children.as_ptr().cast::<[Octnode; 8]>()) }
         } else {
-            self.nodes.get(node.child as usize..)?.first_chunk()
+            None
         }
     }
 }

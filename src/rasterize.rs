@@ -2,6 +2,7 @@ use crate::{
     utils::{simd::*, Cpu, CpuLevel, CpuDispatch, dispatch_cpu},
     Octree, Octnode, VoxelGrid, Voxel,
 };
+use gnat::array::CopyArr as Arr;
 
 #[inline(always)]
 pub(crate) fn rasterize_method_impl(octree: &Octree) -> VoxelGrid {
@@ -44,7 +45,7 @@ pub fn rasterize(cpu: impl Cpu, octree: &Octree, grid: &mut VoxelGrid) {
 }
 
 trait RasterizeNode {
-    fn rasterize_node(&mut self, simd: impl SimdExt, octree: &Octree, node: &Octnode);
+    fn rasterize_node<S: SimdExt>(&mut self, simd: S, octree: &Octree, node: &Octnode);
 }
 
 macro_rules! impl_rasterize_node {
@@ -52,7 +53,7 @@ macro_rules! impl_rasterize_node {
         impl RasterizeNode for [Voxel; $vol] {
             #[simd]
             #[inline(always)]
-            fn rasterize_node(&mut self, simd: impl SimdExt, octree: &Octree, node: &Octnode) {
+            fn rasterize_node<S: SimdExt>(&mut self, simd: S, octree: &Octree, node: &Octnode) {
                 match octree.node_children(node) {
                     Some(children) => {
                         let voxels: &mut [[Voxel; $next]; 8] = bytemuck::must_cast_mut(self);
@@ -62,15 +63,18 @@ macro_rules! impl_rasterize_node {
                     },
 
                     None => {
-                        let mut node = *node;
-                        if node.mat == 0 {
-                            node.dist = 0;
-                        } else {
-                            node.dist = node.dist.clamp(0, 252);
-                        }
+                        type Chunks<S> = Arr<
+                            <<S as Simd>::u16s as SimdBase<S>>::Array,
+                            gnat::eval!($vol / (<S as SimdExt>::Width / 2)),
+                        >;
+                        let chunks = cast_mut_as_simd_arr_arr::<S, [u16; $vol], S::u16s, Chunks<S>>(
+                            simd, bytemuck::must_cast_mut(self),
+                        );
 
-                        let node: u32 = bytemuck::must_cast(node);
-                        self.fill(bytemuck::must_cast(node as u16));
+                        let voxel = S::u16s::splat(simd, bytemuck::must_cast(calc_voxel(node)));
+                        for chunk in chunks.as_mut_slice() {
+                            voxel.store_array(chunk);
+                        }
                     },
                 }
             }
@@ -86,35 +90,38 @@ impl_rasterize_node!(32768 => 4096 => 512 => 64 => 8);
 impl RasterizeNode for [Voxel; 8] {
     #[simd]
     #[inline(always)]
-    fn rasterize_node(&mut self, simd: impl SimdExt, octree: &Octree, node: &Octnode) {
+    fn rasterize_node<S: SimdExt>(&mut self, simd: S, octree: &Octree, node: &Octnode) {
         *self = match octree.node_children(node) {
-            Some(children) => {
-                let mut children = *children;
-                for child in &mut children {
-                    if child.mat == 0 {
-                        child.dist = 0;
-                    } else {
-                        child.dist = child.dist.clamp(0, 252);
-                    }
-                }
-
-                let children: [u32; 8] = bytemuck::must_cast(children);
-                bytemuck::must_cast(children.map(#[inline(always)] |c| c as u16))
-            },
-
+            Some(children) => calc_voxel_siblings(simd, children),
             None => {
-                let mut node = *node;
-                if node.mat == 0 {
-                    node.dist = 0;
-                } else {
-                    node.dist = node.dist.clamp(0, 252);
-                }
-
-                let node: u32 = bytemuck::must_cast(node);
-                bytemuck::must_cast([node as u16; 8])
+                let voxels = u16x8::splat(simd, bytemuck::must_cast(calc_voxel(node)));
+                bytemuck::must_cast(voxels.to_array())
             },
-        }
+        };
     }
+}
+
+#[inline(always)]
+fn calc_voxel(node: &Octnode) -> Voxel {
+    let mat = node.mat;
+    let dist = if mat == 0 { 0 } else { node.dist.min(252) };
+    Voxel { mat, dist }
+}
+
+#[simd]
+#[inline(always)]
+fn calc_voxel_siblings<S: SimdExt>(simd: S, nodes: &[Octnode; 8]) -> [Voxel; 8] {
+    let [lo, hi]: [[u16; 8]; 2] = bytemuck::must_cast(*nodes);
+    let (lo, hi) = (u16x8::simd_from(simd, lo), u16x8::simd_from(simd, hi));
+    let voxels = lo.unzip_low(hi);
+
+    let max = u16x8::splat(simd, u16::from_le_bytes([255, 252])).bitcast::<u8x16<S>>();
+    let voxels = voxels.bitcast::<u8x16<S>>().min(max).bitcast::<u16x8<S>>();
+
+    let empty = (voxels & 0x00FF).simd_eq(0);
+    let voxels = empty.select(u16x8::splat(simd, 0), voxels);
+
+    bytemuck::must_cast(voxels.to_array())
 }
 
 #[cfg(test)]

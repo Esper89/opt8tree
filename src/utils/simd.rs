@@ -43,6 +43,26 @@ where T: bytemuck::NoUninit, U: CastArray<Item: SimdBase<S>> {
 }
 
 #[inline(always)]
+pub const fn cast_mut_as_simd_arr_arr<S: Simd, T, V, U>(simd: S, input: &mut T) -> &mut U
+where
+    T: bytemuck::NoUninit + bytemuck::AnyBitPattern,
+    V: SimdBase<S>,
+    U: CastArray<Item = V::Array>,
+{
+    const {
+        assert!(mem::size_of::<T>() == mem::size_of::<U>());
+        assert!(mem::align_of::<T>() >= mem::align_of::<U>());
+    }
+    _ = simd;
+
+    // SAFETY: `T` and `U` have the same size and compatible alignments. `bytemuck::NoUninit +
+    // bytemuck::AnyBitPattern` guarantees that `T` is valid to cast from, while `CastArray` and
+    // `SimdBase` guarantee that `U` is valid to cast to. We consume `simd` to ensure that we aren't
+    // forging an invalid instance of `U`.
+    unsafe { &mut *(&raw mut *input).cast() }
+}
+
+#[inline(always)]
 pub const fn cast_simd_arr<S: Simd, T, U>(input: T) -> U
 where T: CastArray<Item: SimdBase<S>>, U: CastArray<Item: SimdBase<S>> {
     const {
