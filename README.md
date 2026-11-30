@@ -23,4 +23,4 @@ If you modify this Program, or any covered work, by linking or combining it with
 modified version of that program), containing parts covered by the terms of its license, the
 licensors of this Program grant you additional permission to convey the resulting work.
 
-[API documentation]: https://esper89.github.io/opt8tree/opt8tree/index.html
+[API documentation]: https://esper89.github.io/opt8tree/opt8tree
