@@ -462,7 +462,7 @@ fn emit_grandchildren<S: SimdExt>(
 
             let grandchildren = mat.simd_eq(0).select(
                 u16x8::splat(simd, 0),
-                mat | dist.clamp(u16x8::splat(simd, 0), u16x8::splat(simd, 252)) << 8,
+                mat | dist.min(u16x8::splat(simd, 252)) << 8,
             );
 
             let (grandchildren_lo, grandchildren_hi) = grandchildren.widen();
