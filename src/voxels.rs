@@ -3,12 +3,15 @@ use crate::{MaterialIndex, SignedDistance};
 
 /// An octree-sized terrain voxel grid with voxels in the game's data format.
 ///
-/// The grid is 32 × 32 × 32 and is indexed along a Z-order curve. The contained voxels may be
-/// invalid; for a voxel grid that's always valid, see [`ValidVoxelGrid`].
+/// The grid is 32 × 32 × 32 and is indexed along a [Z-order curve]. To index into the grid, see
+/// [`OctreeVoxelIndex`](crate::OctreeVoxelIndex). The contained voxels may be invalid; for a voxel
+/// grid that's always valid, see [`ValidVoxelGrid`].
 ///
 /// This type is both [`Copy`] and quite large. Be careful with moving it by value.
 ///
 #[doc = include_str!("dist-invariant.md")]
+///
+/// [Z-order curve]: https://en.wikipedia.org/wiki/Z-order_curve
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C, align(64))]
 pub struct VoxelGrid(pub [Voxel; 32 * 32 * 32]);
@@ -31,18 +34,6 @@ impl VoxelGrid {
     pub const fn as_bytes(&self) -> &[u8; 65_536] {
         bytemuck::must_cast_ref(self)
     }
-
-    /// Calculate the X, Y, and Z coordinates of a voxel from its index in the grid.
-    ///
-    /// Output coordinates will be in range 0–31. Input index must be in range 1–32 767.
-    /// Out-of-range inputs may cause panics or nonsense results.
-    pub const fn coords(idx: usize) -> [i32; 3] { voxel_grid_coords(idx) }
-
-    /// Calculate the index of a voxel in the grid from its X, Y, and Z coordinates.
-    ///
-    /// Output index will be in range 1–32 767. Input coordinates should be in range 0–31.
-    /// Out-of-range inputs may cause panics or nonsense results.
-    pub const fn index([x, y, z]: [i32; 3]) -> usize { voxel_grid_index([x, y, z]) }
 
     /// Convert a voxel grid to an octree.
     ///
@@ -114,12 +105,15 @@ macro_rules! include_voxel_grid {
 
 /// An octree-sized terrain voxel grid with valid voxels in the game's data format.
 ///
-/// The grid is 32 × 32 × 32 and is indexed along a Z-order curve. The contained voxels are
-/// guaranteed to be valid; for voxels that may be invalid, see [`VoxelGrid`].
+/// The grid is 32 × 32 × 32 and is indexed along a [Z-order curve]. To index into the grid, see
+/// [`OctreeVoxelIndex`](crate::OctreeVoxelIndex). The contained voxels are guaranteed to be valid;
+/// for voxels that may be invalid, see [`VoxelGrid`].
 ///
 /// This type is both [`Copy`] and quite large. Be careful with moving it by value.
 ///
 #[doc = include_str!("dist-invariant.md")]
+///
+/// [Z-order curve]: https://en.wikipedia.org/wiki/Z-order_curve
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, bytemuck::Zeroable)]
 #[repr(C, align(64))]
 pub struct ValidVoxelGrid(pub [ValidVoxel; 32 * 32 * 32]);
@@ -137,18 +131,6 @@ impl ValidVoxelGrid {
     pub const fn as_bytes(&self) -> &[u8; 65_536] {
         bytemuck::must_cast_ref(self)
     }
-
-    /// Calculate the X, Y, and Z coordinates of a voxel from its index in the grid.
-    ///
-    /// Output coordinates will be in range 0–31. Input index must be in range 1–32 767.
-    /// Out-of-range inputs may cause panics or nonsense results.
-    pub const fn coords(idx: usize) -> [i32; 3] { voxel_grid_coords(idx) }
-
-    /// Calculate the index of a voxel in the grid from its X, Y, and Z coordinates.
-    ///
-    /// Output index will be in range 1–32 767. Input coordinates should be in range 0–31.
-    /// Out-of-range inputs may cause panics or nonsense results.
-    pub const fn index([x, y, z]: [i32; 3]) -> usize { voxel_grid_index([x, y, z]) }
 }
 
 impl Default for ValidVoxelGrid {
@@ -353,69 +335,6 @@ const _: () = {
     let niches = unsafe { mem::transmute::<ValidVoxel, u16>(ValidVoxel::EMPTY) };
     assert!(niches == 0)
 };
-
-#[expect(clippy::identity_op)]
-const fn voxel_grid_index([x, y, z]: [i32; 3]) -> usize {
-    let [x, y, z] = [x as usize, y as usize, z as usize];
-
-    // FIXME: use `deposit_bits` when it's stabilized
-    /*
-    z.deposit_bits(0b001_001_001_001_001) |
-    y.deposit_bits(0b010_010_010_010_010) |
-    x.deposit_bits(0b100_100_100_100_100)
-    */
-
-    (z & 0b00001) << 0 |
-    (z & 0b00010) << 2 |
-    (z & 0b00100) << 4 |
-    (z & 0b01000) << 6 |
-    (z & 0b10000) << 8 |
-
-    (y & 0b00001) << 1 |
-    (y & 0b00010) << 3 |
-    (y & 0b00100) << 5 |
-    (y & 0b01000) << 7 |
-    (y & 0b10000) << 9 |
-
-    (x & 0b00001) << 2 |
-    (x & 0b00010) << 4 |
-    (x & 0b00100) << 6 |
-    (x & 0b01000) << 8 |
-    (x & 0b10000) << 10
-}
-
-#[expect(clippy::identity_op)]
-const fn voxel_grid_coords(idx: usize) -> [i32; 3] {
-    // FIXME: use `extract_bits` when it's stabilized
-    /*
-    [
-        idx.extract_bits(0b100_100_100_100_100) as i32,
-        idx.extract_bits(0b010_010_010_010_010) as i32,
-        idx.extract_bits(0b001_001_001_001_001) as i32,
-    ]
-    */
-
-    let idx = idx as i32;
-    [
-        (idx >> 2 & 0b00001) |
-        (idx >> 4 & 0b00010) |
-        (idx >> 6 & 0b00100) |
-        (idx >> 8 & 0b01000) |
-        (idx >> 10 & 0b10000),
-
-        (idx >> 1 & 0b00001) |
-        (idx >> 3 & 0b00010) |
-        (idx >> 5 & 0b00100) |
-        (idx >> 7 & 0b01000) |
-        (idx >> 9 & 0b10000),
-
-        (idx >> 0 & 0b00001) |
-        (idx >> 2 & 0b00010) |
-        (idx >> 4 & 0b00100) |
-        (idx >> 6 & 0b01000) |
-        (idx >> 8 & 0b10000),
-    ]
-}
 
 use error::*;
 pub(super) mod error {

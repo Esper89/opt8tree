@@ -31,6 +31,7 @@ mod valid;
 mod voxels;
 mod rasterize;
 mod derasterize;
+mod pos;
 mod world;
 
 pub mod utils;
@@ -44,7 +45,8 @@ pub use valid::{MaterialIndex, SignedDistance};
 pub use voxels::{VoxelGrid, Voxel, ValidVoxelGrid, ValidVoxel};
 pub use rasterize::rasterize;
 pub use derasterize::{OctreeBuffer, DerasterScratch, derasterize};
-pub use world::{World, WorldCache, BatchOctrees, BatchPos, OctreeOffset, OctreePos};
+pub use pos::{BatchPos, BatchOctreeIndex, OctreePos, OctreeVoxelIndex, VoxelPos, UnityPos};
+pub use world::{World, BatchOctrees, WorldCache};
 
 pub mod error {
     //! Error types produced in this crate.
