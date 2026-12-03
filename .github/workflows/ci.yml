@@ -17,20 +17,20 @@ jobs:
           - uses: dtolnay/rust-toolchain@stable
           - name: Build
             run: |
-                cargo +stable build --no-default-features --verbose
-                cargo +stable build --all-features --verbose
+                cargo +stable --locked --verbose build --no-default-features
+                cargo +stable --locked --verbose build --all-features
           - name: Lint
             run: |
-                cargo +stable clippy --no-default-features --verbose
-                cargo +stable clippy --all-features --verbose
+                cargo +stable --locked --verbose clippy --no-default-features
+                cargo +stable --locked --verbose clippy --all-features
           - name: Test
             run: |
-                cargo +stable test --no-default-features --verbose
-                cargo +stable test --all-features --verbose
+                cargo +stable --locked --verbose test --no-default-features
+                cargo +stable --locked --verbose test --all-features
           - name: Doc
             run: |
-                cargo +stable doc --no-default-features --verbose
-                cargo +stable doc --all-features --verbose
+                cargo +stable --locked --verbose doc --no-default-features
+                cargo +stable --locked --verbose doc --all-features
           - uses: actions/upload-pages-artifact@v3
             with:
                 path: target/doc
