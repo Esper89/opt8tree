@@ -1,6 +1,6 @@
 use std::{panic, sync::atomic::{AtomicBool, Ordering as AtomicOrdering}};
 
-/// Set up logging to the provided BepInEx logger.
+/// Set up logging to the provided [BepInEx] logger.
 ///
 /// This function should only be called once; subsequent calls will panic. This both sets the logger
 /// used by the [`log`] crate (which is used by this crate) and sets the panic handler used by Rust.
@@ -25,6 +25,7 @@ use std::{panic, sync::atomic::{AtomicBool, Ordering as AtomicOrdering}};
 /// > bytes for the duration of the call. It must not mutate the bytes, and it must not read the
 /// > bytes after it has returned. It may assume its `len` argument is non-negative.
 ///
+/// [BepInEx]: https://github.com/BepInEx/BepInEx
 /// [UTF-8]: https://en.wikipedia.org/wiki/UTF-8
 pub unsafe fn init_bepinex_logger(
     level_enabled: extern "C" fn(level: BepinexLogLevel) -> bool,
@@ -105,11 +106,13 @@ impl log::Log for BepinexLogger {
     }
 }
 
-/// The level of a log message, for use with a BepInEx logger.
+/// The level of a log message, for use with a [BepInEx] logger.
 ///
 /// This type can be passed over FFI.
 ///
 /// This type requires the `log` crate feature.
+///
+/// [BepInEx]: https://github.com/BepInEx/BepInEx
 #[repr(i32)]
 pub enum BepinexLogLevel {
     /// A fatal error has occurred, which cannot be recovered from.
