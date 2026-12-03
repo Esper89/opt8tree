@@ -233,7 +233,7 @@ impl fmt::Display for ValidBatchOctreeIndex {
     Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default,
     bytemuck::NoUninit, bytemuck::AnyBitPattern,
 )]
-#[repr(C)]
+#[repr(transparent)]
 pub struct OctreePos {
     /// The X, Y, and Z coordinates of the octree.
     pub coords: Vector3<i32>,
@@ -512,7 +512,7 @@ impl fmt::Display for ValidOctreeVoxelIndex {
     Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default,
     bytemuck::NoUninit, bytemuck::AnyBitPattern,
 )]
-#[repr(C)]
+#[repr(transparent)]
 pub struct VoxelPos {
     /// The X, Y, and Z coordinates of the voxel.
     pub coords: Vector3<i32>,
@@ -560,7 +560,7 @@ impl fmt::Display for VoxelPos {
     Debug, Copy, Clone, PartialEq, PartialOrd, Default,
     bytemuck::NoUninit, bytemuck::AnyBitPattern,
 )]
-#[repr(C)]
+#[repr(transparent)]
 pub struct UnityPos {
     /// The X, Y, and Z coordinates of the object in Unity coordinate space.
     pub coords: Vector3<f32>,
@@ -587,17 +587,17 @@ impl UnityPos {
     ///
     /// The voxel position is `None` if it would be out of range for [`VoxelPos`]. Each coordinate
     /// of the fractional offset is in range [0.0, +1.0).
-    pub const fn into_voxel_offset(self) -> (Option<VoxelPos>, [f32; 3]) {
+    pub const fn into_voxel_offset(self) -> (Option<VoxelPos>, Vector3<f32>) {
         let [x, y, z] = self.coords.to_array();
-        let [ox, oy, oz] = [x - x.floor(), y - y.floor(), z - z.floor()];
+        let offset = Vector3::new(x - x.floor(), y - y.floor(), z - z.floor());
 
         let [x, y, z] = [f32_to_i32(x.floor()), f32_to_i32(y.floor()), f32_to_i32(z.floor())];
-        let [Some(x), Some(y), Some(z)] = [x, y, z] else { return (None, [ox, oy, oz]) };
+        let [Some(x), Some(y), Some(z)] = [x, y, z] else { return (None, offset) };
 
         let [vx, vy, vz] = [x.checked_add(2048), y.checked_add(3040), z.checked_add(2048)];
-        let [Some(vx), Some(vy), Some(vz)] = [vx, vy, vz] else { return (None, [ox, oy, oz]) };
+        let [Some(vx), Some(vy), Some(vz)] = [vx, vy, vz] else { return (None, offset) };
 
-        (Some(VoxelPos::new(vx, vy, vz)), [ox, oy, oz])
+        (Some(VoxelPos::new(vx, vy, vz)), offset)
     }
 }
 

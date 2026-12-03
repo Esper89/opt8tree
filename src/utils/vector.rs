@@ -17,11 +17,13 @@ pub struct Vector3<T: Element> {
 
 impl<T: Element> Vector3<T> {
     /// Create a vector from its X, Y, and Z coordinates.
+    #[inline(always)]
     pub const fn new(x: T, y: T, z: T) -> Self {
         Vector3 { x, y, z }
     }
 
     /// Create a vector from a single value that becomes each of its coordinates.
+    #[inline(always)]
     pub const fn splat(n: T) -> Self {
         Vector3::new(n, n, n)
     }
