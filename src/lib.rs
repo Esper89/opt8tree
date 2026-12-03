@@ -14,6 +14,10 @@
 //!
 //! This crate has the following feature flags:
 //!
+#![cfg_attr(feature = "log", doc = "- `log` enables logging via the [`log`] crate and provides")]
+#![cfg_attr(not(feature = "log"), doc = "- `log` enables logging via the `log` crate and provides")]
+#![cfg_attr(feature = "ffi", doc = "  a logging backend in the [`ffi`] module.")]
+#![cfg_attr(not(feature = "ffi"), doc = "  a logging backend in the `ffi` module.")]
 #![cfg_attr(feature = "ffi", doc = "- `ffi` enables the [`ffi`] module.")]
 #![cfg_attr(not(feature = "ffi"), doc = "- `ffi` enables the `ffi` module.")]
 #![cfg_attr(feature = "editor", doc = "- `editor` enables the [`editor`] module.")]

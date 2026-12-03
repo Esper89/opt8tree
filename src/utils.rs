@@ -28,3 +28,40 @@ pub(crate) const unsafe fn generic_transmute<T, U>(input: T) -> U {
     // SAFETY: Required by contract.
     unsafe { ManuallyDrop::into_inner(Transmute { input: ManuallyDrop::new(input) }.output) }
 }
+
+#[expect(unused)]
+pub(crate) mod log {
+    macro_rules! import_log_levels {
+        ($d:tt $($local:ident as $name:ident + $enabled:ident($variant:ident)),* $(,)?) => {$(
+            cfg_select! {
+                feature = "log" => {
+                    macro_rules! $local { ($d ($d arg:tt)+) => { ::log::$name!($d ($d arg)+) }; }
+                },
+                _ => {
+                    macro_rules! $local {
+                        ($d ($d arg:tt)+) => { ({ let _  = ::core::format_args!($d ($d arg)+); }) };
+                    }
+                },
+            }
+            pub(crate) use $local as $name;
+
+            cfg_select! {
+                feature = "log" => {
+                    macro_rules! $enabled { () => { ::log::log_enabled!(::log::Level::$variant) }; }
+                },
+                _ => {
+                    macro_rules! $enabled { () => { false }; }
+                },
+            }
+            pub(crate) use $enabled;
+        )*};
+    }
+
+    import_log_levels!($
+        error as error + error_enabled(Error),
+        warn_ as warn + warn_enabled(Warn),
+        info as info + info_enabled(Info),
+        debug as debug + debug_enabled(Debug),
+        trace as trace + trace_enabled(Trace),
+    );
+}

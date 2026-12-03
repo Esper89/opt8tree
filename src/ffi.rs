@@ -8,6 +8,9 @@
 use std::{alloc, env, ffi, num, ptr};
 use crate::{error::InvalidGameDir, GameDir, SharedOctree};
 
+#[cfg(feature = "log")] mod log;
+#[cfg(feature = "log")] pub use log::{BepinexLogLevel, init_bepinex_logger};
+
 /// Get the game directory of the currently running process.
 ///
 /// This is intended to be called while running in Subnautica's address space, for example from a
@@ -100,20 +103,17 @@ impl UnityAlloc {
     ///
     /// # Safety
     ///
-    /// The safety contracts of `alloc` and `free` must be as follows:
+    /// Both function pointer must be safe to call from any thread, including multiple times
+    /// concurrently on multiple threads. The safety contracts of both functions must be exactly as
+    /// follows:
     ///
-    /// - The `size` argument of `alloc` is non-zero.
-    /// - The `align` argument of `alloc` is a power of two.
-    /// - The `ptr` argument of `free` is a pointer that was previously returned from a call to the
-    ///   corresponding `alloc` function.
+    /// > `alloc` may assume its `size` argument is non-zero, and may assume its `align` argument is
+    /// > a power of two. It must return either a null pointer or a valid pointer to a unique
+    /// > allocation, aligned to `align` bytes, that guarantees exclusive access to read and write
+    /// > `size` bytes past the pointer until the pointer is passed to `free`.
     ///
-    /// Additionally, the pointer returned by `alloc` must be either null (on allocation failure) or
-    /// a valid pointer to a unique allocation, aligned to `align` bytes, that guarantees exclusive
-    /// access to read and write for `size` bytes past the pointer, until the pointer is passed back
-    /// to `free`.
-    ///
-    /// The function pointers must be safe to call from any thread, and it must be safe to call them
-    /// multiple times concurrently on multiple threads.
+    /// > `free` may assume its `ptr` argument is a pointer that was previously returned from a call
+    /// > to `alloc`.
     pub unsafe fn new(
         alloc: unsafe extern "C" fn(size: i64, align: i32) -> *mut ffi::c_void,
         free: unsafe extern "C" fn(ptr: *mut ffi::c_void),
