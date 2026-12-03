@@ -1,5 +1,5 @@
 use std::{fs, hash, io, mem, path::Path, sync::Arc};
-use crate::{Game, GameDir, Octree, SharedOctree, BatchPos, BatchOctreeIndex, OctreePos};
+use crate::{utils::log, Game, GameDir, Octree, SharedOctree, BatchPos, BatchOctreeIndex, OctreePos};
 
 /// A terrain directory of batch files.
 #[derive(Debug, Clone)]
@@ -35,9 +35,13 @@ impl World {
         let BatchPos { x, y, z } = batch;
         let rearrange_north_edge = z == 25;
         let path = self.game.terrain_dir().join(format!("compiled-batch-{x}-{y}-{z}.optoctrees"));
-        let bytes = read_batch(&path).unwrap_or(vec![]);
-
-        // FIXME: log errors
+        let bytes = match read_batch(&path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                log::error!("failed to read batch file for batch {batch} with: {e}");
+                vec![]
+            },
+        };
 
         let mut bytes = &bytes[..];
         let mut idx = 0;
@@ -68,10 +72,21 @@ impl World {
 
 fn read_batch(path: &Path) -> io::Result<Vec<u8>> {
     use io::Read;
-    let mut file = fs::File::open(path)?;
+
+    let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e),
+    };
+
     let mut buf = [0; 4];
     file.read_exact(&mut buf)?;
-    if u32::from_le_bytes(buf) != 4 { return Ok(vec![]) }
+    let version = u32::from_le_bytes(buf);
+
+    if version != 4 {
+        log::warn!("batch file has unknown version {version}, skipping: {}", path.display());
+        return Ok(vec![])
+    }
 
     let len = file.metadata().map(|meta| meta.len().saturating_sub(4) as usize).unwrap_or(0);
     let mut buf = Vec::with_capacity(len);

@@ -46,6 +46,13 @@ impl BatchPos {
     }
 }
 
+impl fmt::Display for BatchPos {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let BatchPos { x, y, z } = self;
+        write!(f, "({x}, {y}, {z})")
+    }
+}
+
 /// An octree's index within a batch.
 ///
 /// This value is a [`usize`] index guaranteed to be in range 0–124, representing a spatial offset
@@ -188,7 +195,8 @@ impl BatchOctreeIndex {
 
 impl fmt::Display for BatchOctreeIndex {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "#{}", self.idx())
+        let [x, y, z] = self.offset();
+        write!(f, "({x}, {y}, {z})")
     }
 }
 
@@ -275,6 +283,13 @@ impl OctreePos {
 
         let [x, y, z] = [x + vx, y + vy, z + vz];
         Some(VoxelPos { x, y, z })
+    }
+}
+
+impl fmt::Display for OctreePos {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let OctreePos { x, y, z } = self;
+        write!(f, "({x}, {y}, {z})")
     }
 }
 
@@ -465,7 +480,8 @@ impl OctreeVoxelIndex {
 
 impl fmt::Display for OctreeVoxelIndex {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{:?}", self.offset())
+        let [x, y, z] = self.offset();
+        write!(f, "({x}, {y}, {z})")
     }
 }
 
@@ -541,6 +557,13 @@ impl VoxelPos {
     }
 }
 
+impl fmt::Display for VoxelPos {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let VoxelPos { x, y, z } = self;
+        write!(f, "({x}, {y}, {z})")
+    }
+}
+
 /// The X, Y, and Z position of an object in the world, in the in-game Unity engine coordinate
 /// space.
 ///
@@ -579,13 +602,14 @@ impl UnityPos {
     /// Create a Unity position from its coordinates.
     pub const fn new(x: f32, y: f32, z: f32) -> Self { UnityPos { x, y, z } }
 
-    /// Convert this Unity position into a voxel position and a fractional component offset.
+    /// Convert this Unity position into a voxel position and a fractional offset.
     ///
-    /// Each coordinate of the fractional component offset is in range [0.0, +1.0). The voxel
-    /// position is `None` if it would be out of range for [`VoxelPos`].
+    /// The voxel position is `None` if it would be out of range for [`VoxelPos`]. Each coordinate
+    /// of the fractional offset is in range [0.0, +1.0).
     pub const fn into_voxel_offset(self) -> (Option<VoxelPos>, [f32; 3]) {
         let UnityPos { x, y, z } = self;
         let [ox, oy, oz] = [x - x.floor(), y - y.floor(), z - z.floor()];
+
         let [x, y, z] = [f32_to_i32(x.floor()), f32_to_i32(y.floor()), f32_to_i32(z.floor())];
         let [Some(x), Some(y), Some(z)] = [x, y, z] else { return (None, [ox, oy, oz]) };
 
@@ -593,6 +617,13 @@ impl UnityPos {
         let [Some(vx), Some(vy), Some(vz)] = [vx, vy, vz] else { return (None, [ox, oy, oz]) };
 
         (Some(VoxelPos { x: vx, y: vy, z: vz }), [ox, oy, oz])
+    }
+}
+
+impl fmt::Display for UnityPos {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let UnityPos { x, y, z } = self;
+        write!(f, "({x}, {y}, {z})")
     }
 }
 
