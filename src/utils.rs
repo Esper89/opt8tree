@@ -5,10 +5,12 @@
 use std::mem::{self, ManuallyDrop};
 
 mod cpu;
+mod vector;
 
 pub(crate) mod simd;
 
 pub use cpu::{Cpu, CpuLevel, CpuDispatch, dispatch_cpu, dispatch_cpu_all};
+pub use vector::{Vector3, Element};
 
 #[expect(unused)]
 pub(crate) use cpu::CpuSealed;

@@ -1,23 +1,18 @@
 use std::{fmt, hint, iter::FusedIterator, mem, range::Range};
+use crate::utils::Vector3;
 
-/// The X, Y, and Z position of a batch in the world.
+/// The position of a batch in the world.
 ///
 /// The unit is batches. In-game, these coordinates are relative to the terrain origin, which is at
 /// (−2048.0, −3040.0, −2048.0) in Unity engine coordinates.
 #[derive(
     Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default,
-    bytemuck::Pod, bytemuck::Zeroable,
+    bytemuck::NoUninit, bytemuck::AnyBitPattern,
 )]
-#[repr(C)]
+#[repr(transparent)]
 pub struct BatchPos {
-    /// The X coordinate of a batch in the world.
-    pub x: i32,
-
-    /// The Y coordinate of a batch in the world.
-    pub y: i32,
-
-    /// The Z coordinate of a batch in the world.
-    pub z: i32,
+    /// The X, Y, and Z coordinates of the batch.
+    pub coords: Vector3<i32>,
 }
 
 impl BatchPos {
@@ -27,14 +22,16 @@ impl BatchPos {
     pub const ORIGIN: Self = BatchPos::new(0, 0, 0);
 
     /// Create a batch position from its coordinates.
-    pub const fn new(x: i32, y: i32, z: i32) -> Self { BatchPos { x, y, z } }
+    pub const fn new(x: i32, y: i32, z: i32) -> Self {
+        BatchPos { coords: Vector3::new(x, y, z) }
+    }
 
     /// Apply an octree index to this batch position to get an octree position.
     ///
     /// Returns `None` if the octree would be out of range for [`OctreePos`].
     pub const fn offset_octree(self, octree: BatchOctreeIndex) -> Option<OctreePos> {
-        let BatchPos { x: bx, y: by, z: bz } = self;
-        let [ox, oy, oz] = octree.offset();
+        let [bx, by, bz] = self.coords.to_array();
+        let [ox, oy, oz] = octree.offset().to_array();
 
         let [x, y, z] = [bx.checked_mul(5), by.checked_mul(5), bz.checked_mul(5)];
         let [Some(x), Some(y), Some(z)] = [x, y, z] else { return None };
@@ -42,14 +39,13 @@ impl BatchPos {
         let [x, y, z] = [x.checked_add(ox), y.checked_add(oy), z.checked_add(oz)];
         let [Some(x), Some(y), Some(z)] = [x, y, z] else { return None };
 
-        Some(OctreePos { x, y, z })
+        Some(OctreePos::new(x, y, z))
     }
 }
 
 impl fmt::Display for BatchPos {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let BatchPos { x, y, z } = self;
-        write!(f, "({x}, {y}, {z})")
+        fmt::Display::fmt(&self.coords, f)
     }
 }
 
@@ -117,11 +113,11 @@ impl BatchOctreeIndex {
 
     /// Create an octree index from its positional offset relative to the start of the batch.
     ///
-    /// Returns `None` if the coordinates are not in range (0, 0, 0) to (4, 4, 4).
-    pub const fn from_offset([x, y, z]: [i32; 3]) -> Option<Self> {
-        if x < 5 && y < 5 && z < 5 {
-            // SAFETY: `x`, `y`, and `z` are all within range 0–4.
-            unsafe { Some(BatchOctreeIndex::from_offset_unchecked([x, y, z])) }
+    /// Returns `None` if the offset is not in range (0, 0, 0) to (4, 4, 4).
+    pub const fn from_offset(offset: Vector3<i32>) -> Option<Self> {
+        if offset.x < 5 && offset.y < 5 && offset.z < 5 {
+            // SAFETY: `offset.x`, `offset.y`, and `offset.z` are all within range 0–4.
+            unsafe { Some(BatchOctreeIndex::from_offset_unchecked(offset)) }
         } else {
             None
         }
@@ -132,8 +128,10 @@ impl BatchOctreeIndex {
     ///
     /// # Safety
     ///
-    /// The coordinates must be in range (0, 0, 0) to (4, 4, 4).
-    pub const unsafe fn from_offset_unchecked([x, y, z]: [i32; 3]) -> Self {
+    /// The offset must be in range (0, 0, 0) to (4, 4, 4).
+    pub const unsafe fn from_offset_unchecked(offset: Vector3<i32>) -> Self {
+        let [x, y, z] = offset.to_array();
+
         debug_assert!(x < 5 && y < 5 && z < 5);
         let [x, y, z] = [x as usize, y as usize, z as usize];
 
@@ -159,13 +157,13 @@ impl BatchOctreeIndex {
     /// The positional offset of this octree relative to the start of the batch.
     ///
     /// Guaranteed to be from (0, 0, 0) to (4, 4, 4).
-    pub const fn offset(self) -> [i32; 3] {
-        const fn calc_offset(idx: usize) -> [i32; 3] {
+    pub const fn offset(self) -> Vector3<i32> {
+        const fn calc_offset(idx: usize) -> Vector3<i32> {
             let idx = idx as i32;
-            [idx / 25, idx % 25 / 5, idx % 5]
+            Vector3::new(idx / 25, idx % 25 / 5, idx % 5)
         }
 
-        const TABLE: [[i32; 3]; 125] = seq_macro::seq!(N in 0..125 {
+        const TABLE: [Vector3<i32>; 125] = seq_macro::seq!(N in 0..125 {
             [#(const { calc_offset(N) },)*]
         });
 
@@ -195,8 +193,7 @@ impl BatchOctreeIndex {
 
 impl fmt::Display for BatchOctreeIndex {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let [x, y, z] = self.offset();
-        write!(f, "({x}, {y}, {z})")
+        fmt::Display::fmt(&self.offset(), f)
     }
 }
 
@@ -228,24 +225,18 @@ impl fmt::Display for ValidBatchOctreeIndex {
     }
 }
 
-/// The X, Y, and Z position of an octree in the world.
+/// The position of an octree in the world.
 ///
 /// The unit is octrees. In-game, these coordinates are relative to the terrain origin, which is at
 /// (−2048.0, −3040.0, −2048.0) in Unity engine coordinates.
 #[derive(
     Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default,
-    bytemuck::Pod, bytemuck::Zeroable,
+    bytemuck::NoUninit, bytemuck::AnyBitPattern,
 )]
 #[repr(C)]
 pub struct OctreePos {
-    /// The X coordinate of an octree in the world.
-    pub x: i32,
-
-    /// The Y coordinate of an octree in the world.
-    pub y: i32,
-
-    /// The Z coordinate of an octree in the world.
-    pub z: i32,
+    /// The X, Y, and Z coordinates of the octree.
+    pub coords: Vector3<i32>,
 }
 
 impl OctreePos {
@@ -255,18 +246,20 @@ impl OctreePos {
     pub const ORIGIN: Self = OctreePos::new(0, 0, 0);
 
     /// Create an octree position from its coordinates.
-    pub const fn new(x: i32, y: i32, z: i32) -> Self { OctreePos { x, y, z } }
+    pub const fn new(x: i32, y: i32, z: i32) -> Self {
+        OctreePos { coords: Vector3::new(x, y, z) }
+    }
 
     /// Convert this octree position into a batch position and an octree index.
     pub const fn into_batch_index(self) -> (BatchPos, BatchOctreeIndex) {
-        let OctreePos { x, y, z } = self;
+        let [x, y, z] = self.coords.to_array();
         let [bx, by, bz] = [x.div_euclid(5), y.div_euclid(5), z.div_euclid(5)];
         let [ox, oy, oz] = [x.rem_euclid(5), y.rem_euclid(5), z.rem_euclid(5)];
 
         let batch = BatchPos::new(bx, by, bz);
 
         // SAFETY: `ox`, `oy`, and `oz` are all within range 0–4.
-        let octree = unsafe { BatchOctreeIndex::from_offset_unchecked([ox, oy, oz]) };
+        let octree = unsafe { BatchOctreeIndex::from_offset_unchecked(Vector3::new(ox, oy, oz)) };
 
         (batch, octree)
     }
@@ -275,21 +268,20 @@ impl OctreePos {
     ///
     /// Returns `None` if the voxel would be out of range for [`VoxelPos`].
     pub const fn offset_voxel(self, voxel: OctreeVoxelIndex) -> Option<VoxelPos> {
-        let OctreePos { x: ox, y: oy, z: oz } = self;
-        let [vx, vy, vz] = voxel.offset();
+        let [ox, oy, oz] = self.coords.to_array();
+        let [vx, vy, vz] = voxel.offset().to_array();
 
         let [x, y, z] = [ox.checked_mul(32), oy.checked_mul(32), oz.checked_mul(32)];
         let [Some(x), Some(y), Some(z)] = [x, y, z] else { return None };
 
         let [x, y, z] = [x + vx, y + vy, z + vz];
-        Some(VoxelPos { x, y, z })
+        Some(VoxelPos::new(x, y, z))
     }
 }
 
 impl fmt::Display for OctreePos {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let OctreePos { x, y, z } = self;
-        write!(f, "({x}, {y}, {z})")
+        fmt::Display::fmt(&self.coords, f)
     }
 }
 
@@ -353,11 +345,11 @@ impl OctreeVoxelIndex {
 
     /// Create a voxel index from its positional offset relative to the start of the octree.
     ///
-    /// Returns `None` if the coordinates are not in range (0, 0, 0) to (31, 31, 31).
-    pub const fn from_offset([x, y, z]: [i32; 3]) -> Option<Self> {
-        if x < 32 && y < 32 && z < 32 {
-            // SAFETY: `x`, `y`, and `z` are all within range 0–31.
-            unsafe { Some(OctreeVoxelIndex::from_offset_unchecked([x, y, z])) }
+    /// Returns `None` if the offset is not in range (0, 0, 0) to (31, 31, 31).
+    pub const fn from_offset(offset: Vector3<i32>) -> Option<Self> {
+        if offset.x < 32 && offset.y < 32 && offset.z < 32 {
+            // SAFETY: `offset.x`, `offset.y`, and `offset.z` are all within range 0–31.
+            unsafe { Some(OctreeVoxelIndex::from_offset_unchecked(offset)) }
         } else {
             None
         }
@@ -368,8 +360,9 @@ impl OctreeVoxelIndex {
     ///
     /// # Safety
     ///
-    /// The coordinates must be in range (0, 0, 0) to (31, 31, 31).
-    pub const unsafe fn from_offset_unchecked([x, y, z]: [i32; 3]) -> Self {
+    /// The offset must be in range (0, 0, 0) to (31, 31, 31).
+    pub const unsafe fn from_offset_unchecked(offset: Vector3<i32>) -> Self {
+        let [x, y, z] = offset.to_array();
         let [x, y, z] = [x as usize, y as usize, z as usize];
 
         // FIXME: use `deposit_bits` when it's stabilized
@@ -424,22 +417,21 @@ impl OctreeVoxelIndex {
     /// The positional offset of this voxel relative to the start of the octree.
     ///
     /// Guaranteed to be from (0, 0, 0) to (31, 31, 31).
-    pub const fn offset(self) -> [i32; 3] {
+    pub const fn offset(self) -> Vector3<i32> {
         // FIXME: use `extract_bits` when it's stabilized
         /*
         let idx = self.idx() as u32;
-
-        [
+        Vector3::new(
             idx.extract_bits(0b100_100_100_100_100) as i32,
             idx.extract_bits(0b010_010_010_010_010) as i32,
             idx.extract_bits(0b001_001_001_001_001) as i32,
-        ]
+        )
         */
 
         let idx = self.idx() as i32;
 
         #[expect(clippy::identity_op)]
-        [
+        Vector3::new(
             (idx >> 2 & 0b00001) |
             (idx >> 4 & 0b00010) |
             (idx >> 6 & 0b00100) |
@@ -457,7 +449,7 @@ impl OctreeVoxelIndex {
             (idx >> 4 & 0b00100) |
             (idx >> 6 & 0b01000) |
             (idx >> 8 & 0b10000),
-        ]
+        )
     }
 
     /// Iterate over all voxel indices between two values, including both the start and end index.
@@ -480,8 +472,7 @@ impl OctreeVoxelIndex {
 
 impl fmt::Display for OctreeVoxelIndex {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let [x, y, z] = self.offset();
-        write!(f, "({x}, {y}, {z})")
+        fmt::Display::fmt(&self.offset(), f)
     }
 }
 
@@ -513,24 +504,18 @@ impl fmt::Display for ValidOctreeVoxelIndex {
     }
 }
 
-/// The X, Y, and Z position of a voxel in the world.
+/// The position of a voxel in the world.
 ///
 /// The unit is voxels. In-game, these coordinates are relative to the terrain origin, which is at
 /// (−2048.0, −3040.0, −2048.0) in Unity engine coordinates.
 #[derive(
     Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default,
-    bytemuck::Pod, bytemuck::Zeroable,
+    bytemuck::NoUninit, bytemuck::AnyBitPattern,
 )]
 #[repr(C)]
 pub struct VoxelPos {
-    /// The X coordinate of a voxel in the world.
-    pub x: i32,
-
-    /// The Y coordinate of a voxel in the world.
-    pub y: i32,
-
-    /// The Z coordinate of a voxel in the world.
-    pub z: i32,
+    /// The X, Y, and Z coordinates of the voxel.
+    pub coords: Vector3<i32>,
 }
 
 impl VoxelPos {
@@ -540,18 +525,20 @@ impl VoxelPos {
     pub const ORIGIN: Self = VoxelPos::new(0, 0, 0);
 
     /// Create a voxel position from its coordinates.
-    pub const fn new(x: i32, y: i32, z: i32) -> Self { VoxelPos { x, y, z } }
+    pub const fn new(x: i32, y: i32, z: i32) -> Self {
+        VoxelPos { coords: Vector3::new(x, y, z) }
+    }
 
     /// Convert this voxel position into an octree position and a voxel index.
     pub const fn into_octree_index(self) -> (OctreePos, OctreeVoxelIndex) {
-        let VoxelPos { x, y, z } = self;
+        let [x, y, z] = self.coords.to_array();
         let [ox, oy, oz] = [x.div_euclid(32), y.div_euclid(32), z.div_euclid(32)];
         let [vx, vy, vz] = [x.rem_euclid(32), y.rem_euclid(32), z.rem_euclid(32)];
 
         let octree = OctreePos::new(ox, oy, oz);
 
         // SAFETY: `vx`, `vy`, and `vz` are all within range 0–31.
-        let voxel = unsafe { OctreeVoxelIndex::from_offset_unchecked([vx, vy, vz]) };
+        let voxel = unsafe { OctreeVoxelIndex::from_offset_unchecked(Vector3::new(vx, vy, vz)) };
 
         (octree, voxel)
     }
@@ -559,32 +546,24 @@ impl VoxelPos {
 
 impl fmt::Display for VoxelPos {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let VoxelPos { x, y, z } = self;
-        write!(f, "({x}, {y}, {z})")
+        fmt::Display::fmt(&self.coords, f)
     }
 }
 
-/// The X, Y, and Z position of an object in the world, in the in-game Unity engine coordinate
-/// space.
+/// The position of an object in the world, in the in-game Unity engine coordinate space.
 ///
-/// The unit is meters or blocks. In-game, these coordinates are relative to the Unity coordinate
+/// The unit is meters or voxels. In-game, these coordinates are relative to the Unity coordinate
 /// space origin, which is at (+2048.0, +3040.0, +2048.0) relative to the terrain origin.
 ///
 /// Be cautious of floating-point precision issues using this type.
 #[derive(
     Debug, Copy, Clone, PartialEq, PartialOrd, Default,
-    bytemuck::Pod, bytemuck::Zeroable,
+    bytemuck::NoUninit, bytemuck::AnyBitPattern,
 )]
 #[repr(C)]
 pub struct UnityPos {
-    /// The X coordinate of an object in Unity coordinate space.
-    pub x: f32,
-
-    /// The Y coordinate of an object in Unity coordinate space.
-    pub y: f32,
-
-    /// The Z coordinate of an object in Unity coordinate space.
-    pub z: f32,
+    /// The X, Y, and Z coordinates of the object in Unity coordinate space.
+    pub coords: Vector3<f32>,
 }
 
 impl UnityPos {
@@ -600,14 +579,16 @@ impl UnityPos {
     pub const TERRAIN_ORIGIN: Self = UnityPos::new(2048.0, 3040.0, 2048.0);
 
     /// Create a Unity position from its coordinates.
-    pub const fn new(x: f32, y: f32, z: f32) -> Self { UnityPos { x, y, z } }
+    pub const fn new(x: f32, y: f32, z: f32) -> Self {
+        UnityPos { coords: Vector3::new(x, y, z) }
+    }
 
     /// Convert this Unity position into a voxel position and a fractional offset.
     ///
     /// The voxel position is `None` if it would be out of range for [`VoxelPos`]. Each coordinate
     /// of the fractional offset is in range [0.0, +1.0).
     pub const fn into_voxel_offset(self) -> (Option<VoxelPos>, [f32; 3]) {
-        let UnityPos { x, y, z } = self;
+        let [x, y, z] = self.coords.to_array();
         let [ox, oy, oz] = [x - x.floor(), y - y.floor(), z - z.floor()];
 
         let [x, y, z] = [f32_to_i32(x.floor()), f32_to_i32(y.floor()), f32_to_i32(z.floor())];
@@ -616,14 +597,13 @@ impl UnityPos {
         let [vx, vy, vz] = [x.checked_add(2048), y.checked_add(3040), z.checked_add(2048)];
         let [Some(vx), Some(vy), Some(vz)] = [vx, vy, vz] else { return (None, [ox, oy, oz]) };
 
-        (Some(VoxelPos { x: vx, y: vy, z: vz }), [ox, oy, oz])
+        (Some(VoxelPos::new(vx, vy, vz)), [ox, oy, oz])
     }
 }
 
 impl fmt::Display for UnityPos {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let UnityPos { x, y, z } = self;
-        write!(f, "({x}, {y}, {z})")
+        fmt::Display::fmt(&self.coords, f)
     }
 }
 

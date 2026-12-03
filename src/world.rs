@@ -32,7 +32,7 @@ impl World {
         batch: BatchPos,
         mut octrees: impl FnMut(BatchOctreeIndex, &Octree),
     ) {
-        let BatchPos { x, y, z } = batch;
+        let [x, y, z] = batch.coords.to_array();
         let rearrange_north_edge = z == 25;
         let path = self.game.terrain_dir().join(format!("compiled-batch-{x}-{y}-{z}.optoctrees"));
         let bytes = match read_batch(&path) {

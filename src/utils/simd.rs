@@ -1,6 +1,6 @@
 use std::mem;
 use fearless_simd::{Fallback, kernel};
-use crate::utils;
+use crate::utils::{self, vector::Element};
 
 #[cfg(target_arch = "x86")] use core::arch::x86 as arch;
 #[cfg(target_arch = "x86_64")] use core::arch::x86_64 as arch;
@@ -17,7 +17,6 @@ use fearless_simd::WasmSimd128;
 pub use fearless_simd::prelude::*;
 pub use fearless_simd_macros::simd;
 
-#[expect(unused)]
 pub use fearless_simd::{
     u8x16, u8x32, u8x64, u16x8, u16x16, u16x32, u32x4, u32x8, u32x16, u64x2, u64x4, u64x8,
     i8x16, i8x32, i8x64, i16x8, i16x16, i16x32, i32x4, i32x8, i32x16, i64x2, i64x4, i64x8,
@@ -129,7 +128,12 @@ pub fn simd_arr_eq<S: Simd, T: SimdBase<S>, const N: usize>(a: &[T; N], b: &[T; 
     (0..N).map(|i| a[i].simd_eq(b[i]).all_true()).all(|b| b)
 }
 
-pub trait SimdExt: Simd {
+pub trait SimdExt: Simd<
+    u8s: Element, u16s: Element, u32s: Element, u64s: Element,
+    i8s: Element, i16s: Element, i32s: Element, i64s: Element,
+    mask8s: Element, mask16s: Element, mask32s: Element, mask64s: Element,
+    f32s: Element, f64s: Element,
+> {
     type Width: gnat::Nat;
 
     const NAME: &str;

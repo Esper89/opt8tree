@@ -2,7 +2,7 @@
     missing_docs, clippy::undocumented_unsafe_blocks, clippy::ptr_as_ptr, clippy::manual_assert,
 )]
 #![allow(
-    clippy::missing_safety_doc, clippy::type_complexity,
+    clippy::missing_safety_doc, clippy::type_complexity, clippy::multiple_bound_locations,
 )]
 //! Subnautica modding tools for terrain editing and patching.
 //!
