@@ -1,5 +1,5 @@
 use std::{fmt, hint, iter::FusedIterator, mem, range::Range};
-use crate::utils::Vector3;
+use crate::utils::{Vector3, Vector, VectorSealed};
 
 /// The position of a batch in the world.
 ///
@@ -46,6 +46,20 @@ impl BatchPos {
 impl fmt::Display for BatchPos {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         fmt::Display::fmt(&self.coords, f)
+    }
+}
+
+impl Vector for BatchPos {
+    type Element = i32;
+}
+
+impl VectorSealed for BatchPos {
+    fn min_impl(self, other: Self) -> Self {
+        BatchPos { coords: self.coords.min_impl(other.coords) }
+    }
+
+    fn max_impl(self, other: Self) -> Self {
+        BatchPos { coords: self.coords.max_impl(other.coords) }
     }
 }
 
@@ -158,16 +172,16 @@ impl BatchOctreeIndex {
     ///
     /// Guaranteed to be from (0, 0, 0) to (4, 4, 4).
     pub const fn offset(self) -> Vector3<i32> {
-        const fn calc_offset(idx: usize) -> Vector3<i32> {
-            let idx = idx as i32;
-            Vector3::new(idx / 25, idx % 25 / 5, idx % 5)
+        const fn calc_offset(idx: usize) -> Vector3<u8> {
+            Vector3::new((idx / 25) as u8, (idx % 25 / 5) as u8, (idx % 5) as u8)
         }
 
-        const TABLE: [Vector3<i32>; 125] = seq_macro::seq!(N in 0..125 {
+        static TABLE: [Vector3<u8>; 125] = seq_macro::seq!(N in 0..125 {
             [#(const { calc_offset(N) },)*]
         });
 
-        TABLE[self.idx()]
+        let Vector3 { x, y, z } = TABLE[self.idx()];
+        Vector3::new(x as i32, y as i32, z as i32)
     }
 
     /// Iterate over all octree indices between two values, including both the start and end index.
@@ -194,6 +208,26 @@ impl BatchOctreeIndex {
 impl fmt::Display for BatchOctreeIndex {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         fmt::Display::fmt(&self.offset(), f)
+    }
+}
+
+impl Vector for BatchOctreeIndex {
+    type Element = i32;
+}
+
+impl VectorSealed for BatchOctreeIndex {
+    fn min_impl(self, other: Self) -> Self {
+        let offset = self.offset().min(other.offset());
+
+        // SAFETY: Each coordinate of `offset` is within range for `BatchOctreeIndex`.
+        unsafe { BatchOctreeIndex::from_offset_unchecked(offset) }
+    }
+
+    fn max_impl(self, other: Self) -> Self {
+        let offset = self.offset().max(other.offset());
+
+        // SAFETY: Each coordinate of `offset` is within range for `BatchOctreeIndex`.
+        unsafe { BatchOctreeIndex::from_offset_unchecked(offset) }
     }
 }
 
@@ -285,6 +319,20 @@ impl fmt::Display for OctreePos {
     }
 }
 
+impl Vector for OctreePos {
+    type Element = i32;
+}
+
+impl VectorSealed for OctreePos {
+    fn min_impl(self, other: Self) -> Self {
+        OctreePos { coords: self.coords.min_impl(other.coords) }
+    }
+
+    fn max_impl(self, other: Self) -> Self {
+        OctreePos { coords: self.coords.max_impl(other.coords) }
+    }
+}
+
 /// A voxel's index within an octree.
 ///
 /// This value is a [`usize`] index guaranteed to be in range 0–32 767, representing a spatial
@@ -346,6 +394,7 @@ impl OctreeVoxelIndex {
     /// Create a voxel index from its positional offset relative to the start of the octree.
     ///
     /// Returns `None` if the offset is not in range (0, 0, 0) to (31, 31, 31).
+    #[inline(always)]
     pub const fn from_offset(offset: Vector3<i32>) -> Option<Self> {
         if offset.x < 32 && offset.y < 32 && offset.z < 32 {
             // SAFETY: `offset.x`, `offset.y`, and `offset.z` are all within range 0–31.
@@ -361,6 +410,7 @@ impl OctreeVoxelIndex {
     /// # Safety
     ///
     /// The offset must be in range (0, 0, 0) to (31, 31, 31).
+    #[inline(always)]
     pub const unsafe fn from_offset_unchecked(offset: Vector3<i32>) -> Self {
         let [x, y, z] = offset.to_array();
         let [x, y, z] = [x as usize, y as usize, z as usize];
@@ -368,9 +418,9 @@ impl OctreeVoxelIndex {
         // FIXME: use `deposit_bits` when it's stabilized
         /*
         let idx =
-            z.deposit_bits(0b001_001_001_001_001) |
+            x.deposit_bits(0b100_100_100_100_100) |
             y.deposit_bits(0b010_010_010_010_010) |
-            x.deposit_bits(0b100_100_100_100_100);
+            z.deposit_bits(0b001_001_001_001_001);
         */
 
         #[expect(clippy::identity_op)]
@@ -417,6 +467,7 @@ impl OctreeVoxelIndex {
     /// The positional offset of this voxel relative to the start of the octree.
     ///
     /// Guaranteed to be from (0, 0, 0) to (31, 31, 31).
+    #[inline(always)]
     pub const fn offset(self) -> Vector3<i32> {
         // FIXME: use `extract_bits` when it's stabilized
         /*
@@ -476,6 +527,36 @@ impl fmt::Display for OctreeVoxelIndex {
     }
 }
 
+impl Vector for OctreeVoxelIndex {
+    type Element = i32;
+}
+
+impl VectorSealed for OctreeVoxelIndex {
+    #[inline(always)]
+    fn min_impl(self, other: Self) -> Self {
+        let idx =
+            (self.idx() & 0b100_100_100_100_100).min(other.idx() & 0b100_100_100_100_100) |
+            (self.idx() & 0b010_010_010_010_010).min(other.idx() & 0b010_010_010_010_010) |
+            (self.idx() & 0b001_001_001_001_001).min(other.idx() & 0b001_001_001_001_001);
+
+        // SAFETY: The maximum possible value of `idx` is 2¹⁵ − 1 = 32 767 which is within the
+        // required range 0–32 767.
+        unsafe { OctreeVoxelIndex::new_unchecked(idx) }
+    }
+
+    #[inline(always)]
+    fn max_impl(self, other: Self) -> Self {
+        let idx =
+            (self.idx() & 0b100_100_100_100_100).max(other.idx() & 0b100_100_100_100_100) |
+            (self.idx() & 0b010_010_010_010_010).max(other.idx() & 0b010_010_010_010_010) |
+            (self.idx() & 0b001_001_001_001_001).max(other.idx() & 0b001_001_001_001_001);
+
+        // SAFETY: The maximum possible value of `idx` is 2¹⁵ − 1 = 32 767 which is within the
+        // required range 0–32 767.
+        unsafe { OctreeVoxelIndex::new_unchecked(idx) }
+    }
+}
+
 // SAFETY: `OctreeVoxelIndex` is a `usize` that must be in range 0–32 767.
 unsafe impl bytemuck::Contiguous for OctreeVoxelIndex {
     type Int = usize;
@@ -530,6 +611,7 @@ impl VoxelPos {
     }
 
     /// Convert this voxel position into an octree position and a voxel index.
+    #[inline(always)]
     pub const fn into_octree_index(self) -> (OctreePos, OctreeVoxelIndex) {
         let [x, y, z] = self.coords.to_array();
         let [ox, oy, oz] = [x.div_euclid(32), y.div_euclid(32), z.div_euclid(32)];
@@ -547,6 +629,20 @@ impl VoxelPos {
 impl fmt::Display for VoxelPos {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         fmt::Display::fmt(&self.coords, f)
+    }
+}
+
+impl Vector for VoxelPos {
+    type Element = i32;
+}
+
+impl VectorSealed for VoxelPos {
+    fn min_impl(self, other: Self) -> Self {
+        VoxelPos { coords: self.coords.min_impl(other.coords) }
+    }
+
+    fn max_impl(self, other: Self) -> Self {
+        VoxelPos { coords: self.coords.max_impl(other.coords) }
     }
 }
 
@@ -604,6 +700,20 @@ impl UnityPos {
 impl fmt::Display for UnityPos {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         fmt::Display::fmt(&self.coords, f)
+    }
+}
+
+impl Vector for UnityPos {
+    type Element = i32;
+}
+
+impl VectorSealed for UnityPos {
+    fn min_impl(self, other: Self) -> Self {
+        UnityPos { coords: self.coords.min_impl(other.coords) }
+    }
+
+    fn max_impl(self, other: Self) -> Self {
+        UnityPos { coords: self.coords.max_impl(other.coords) }
     }
 }
 

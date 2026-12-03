@@ -117,7 +117,6 @@ impl BatchOctrees {
     pub fn octrees(&self) -> impl Iterator<Item = &SharedOctree> { self.octrees.iter() }
 }
 
-
 /// A terrain directory of batch files that caches octree loading.
 #[derive(Debug)]
 pub struct WorldCache {

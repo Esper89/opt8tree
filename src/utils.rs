@@ -10,10 +10,12 @@ mod vector;
 pub(crate) mod simd;
 
 pub use cpu::{Cpu, CpuLevel, CpuDispatch, dispatch_cpu, dispatch_cpu_all};
-pub use vector::{Vector3, Element};
+pub use vector::{Aabb, Vector, Vector3, Element};
 
 #[expect(unused)]
 pub(crate) use cpu::CpuSealed;
+
+pub(crate) use vector::VectorSealed;
 
 #[cfg(test)]
 pub(crate) use cpu::test_all_cpu_levels;
