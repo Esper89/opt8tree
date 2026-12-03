@@ -16,13 +16,21 @@ jobs:
           - uses: actions/checkout@v4
           - uses: dtolnay/rust-toolchain@stable
           - name: Build
-            run: cargo +stable build --all-features --verbose
+            run: |
+                cargo +stable build --no-default-features --verbose
+                cargo +stable build --all-features --verbose
           - name: Lint
-            run: cargo +stable clippy --all-features --verbose
+            run: |
+                cargo +stable clippy --no-default-features --verbose
+                cargo +stable clippy --all-features --verbose
           - name: Test
-            run: cargo +stable test --all-features --verbose
+            run: |
+                cargo +stable test --no-default-features --verbose
+                cargo +stable test --all-features --verbose
           - name: Doc
-            run: cargo +stable doc --all-features --verbose
+            run: |
+                cargo +stable doc --no-default-features --verbose
+                cargo +stable doc --all-features --verbose
           - uses: actions/upload-pages-artifact@v3
             with:
                 path: target/doc
