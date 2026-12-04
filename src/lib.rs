@@ -49,7 +49,9 @@ pub use valid::{MaterialIndex, SignedDistance};
 pub use voxels::{VoxelGrid, Voxel, ValidVoxelGrid, ValidVoxel};
 pub use rasterize::rasterize;
 pub use derasterize::{OctreeBuffer, DerasterScratch, derasterize};
-pub use pos::{BatchPos, BatchOctreeIndex, OctreePos, OctreeVoxelIndex, VoxelPos, UnityPos};
+pub use pos::{
+    BatchPos, BatchOctreeIndex, OctreePos, VoxelGridIndex, OctreeNodeIndex, VoxelPos, UnityPos,
+};
 pub use world::{World, BatchOctrees, WorldCache};
 
 pub mod error {

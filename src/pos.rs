@@ -301,7 +301,7 @@ impl OctreePos {
     /// Apply a voxel index to this octree position to get a voxel position.
     ///
     /// Returns `None` if the voxel would be out of range for [`VoxelPos`].
-    pub const fn offset_voxel(self, voxel: OctreeVoxelIndex) -> Option<VoxelPos> {
+    pub const fn offset_voxel(self, voxel: VoxelGridIndex) -> Option<VoxelPos> {
         let [ox, oy, oz] = self.coords.to_array();
         let [vx, vy, vz] = voxel.offset().to_array();
 
@@ -333,12 +333,438 @@ impl VectorSealed for OctreePos {
     }
 }
 
-/// A voxel's index within an octree.
+/// An node's index within its octree.
+///
+/// This value is a [`usize`] index guaranteed to be in a range from 0 to a maximum value that
+/// depends on the node level, `LEVEL`. Valid node levels are 0–5. At level 0, there are 32 768
+/// valid node indices; at level 5, there is only 1. Each index represents a three-dimensional
+/// spatial offset within the octree. See [`MAX`](OctreeNodeIndex::MAX) for more information.
+///
+/// The nodes at a particular level within an octree are indexed along a [Z-order curve].
+///
+/// [Z-order curve]: https://en.wikipedia.org/wiki/Z-order_curve
+#[derive(
+    Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default,
+    bytemuck::NoUninit, bytemuck::Zeroable,
+)]
+#[repr(transparent)]
+pub struct OctreeNodeIndex<const LEVEL: usize>(
+    // INVARIANT: `0` is not greater than `MAX.0`.
+
+    ValidLevel0OctreeNodeIndex,
+);
+
+enum NodeLevel { Level0, Level1, Level2, Level3, Level4, Level5 }
+
+impl<const LEVEL: usize> OctreeNodeIndex<LEVEL> {
+    const LEVEL: NodeLevel = match LEVEL {
+        0 => NodeLevel::Level0,
+        1 => NodeLevel::Level1,
+        2 => NodeLevel::Level2,
+        3 => NodeLevel::Level3,
+        4 => NodeLevel::Level4,
+        5 => NodeLevel::Level5,
+        _ => panic!("invalid level constant for octree node index"),
+    };
+
+    /// The node index with a numeric value of 0 and a spatial offset of (0, 0, 0).
+    pub const MIN: Self = OctreeNodeIndex::new_const::<0>();
+
+    /// The maximum node index, with a numeric value and spatial offset that depend on the node
+    /// level.
+    ///
+    /// | `LEVEL` |  `MAX.idx()` | `MAX.offset()` |
+    /// |---------|--------------|----------------|
+    /// |    0    |    32 767    |  (31, 31, 31)  |
+    /// |    1    |     4 095    |  (15, 15, 15)  |
+    /// |    2    |       511    |     (7, 7, 7)  |
+    /// |    3    |        63    |     (3, 3, 3)  |
+    /// |    4    |         7    |     (1, 1, 1)  |
+    /// |    5    |         0    |     (0, 0, 0)  |
+    pub const MAX: Self = {
+        let max = match Self::LEVEL {
+            NodeLevel::Level0 => 32_767,
+            NodeLevel::Level1 => 4_095,
+            NodeLevel::Level2 => 511,
+            NodeLevel::Level3 => 63,
+            NodeLevel::Level4 => 7,
+            NodeLevel::Level5 => 0,
+        };
+
+        // SAFETY: This call defines the maximum bound it must meet, so it is always in bounds. The
+        // highest value it could be, 32 767, is in bounds for the target type
+        // `ValidLevel0OctreeNodeIndex`.
+        unsafe { OctreeNodeIndex::new_unchecked(max) }
+    };
+
+    /// Create a node index from a numeric value.
+    ///
+    /// Returns `None` if the index is outside range 0–[`MAX`](OctreeNodeIndex::MAX).
+    pub const fn new(idx: usize) -> Option<Self> {
+        if idx <= Self::MAX.idx() {
+            // SAFETY: `idx` is in range.
+            unsafe { Some(OctreeNodeIndex::new_unchecked(idx)) }
+        } else {
+            None
+        }
+    }
+
+    /// Create a node index from a constant numeric value.
+    ///
+    /// Panics at compile-time if the constant numeric value is not a valid node index in range
+    /// 0–[`MAX`](OctreeNodeIndex::MAX).
+    #[inline(always)]
+    pub const fn new_const<const IDX: usize>() -> Self {
+        const {
+            match OctreeNodeIndex::new(IDX) {
+                Some(idx) => idx,
+                _ => panic!("invalid octree node index"),
+            }
+        }
+    }
+
+    /// Create a node index from a numeric value without checking if it's valid.
+    ///
+    /// # Safety
+    ///
+    /// `idx` must be in range 0–[`MAX`](OctreeNodeIndex::MAX).
+    #[inline(always)]
+    pub const unsafe fn new_unchecked(idx: usize) -> Self {
+        _ = Self::LEVEL;
+
+        // SAFETY: Guaranteed by safety contract.
+        let idx = unsafe { mem::transmute::<usize, ValidLevel0OctreeNodeIndex>(idx) };
+        OctreeNodeIndex(idx)
+    }
+
+    /// Create a node index from its positional offset relative to the start of the octree.
+    ///
+    /// Returns `None` if the offset is not in range (0, 0, 0) to [`MAX`](OctreeNodeIndex::MAX).
+    #[inline(always)]
+    pub const fn from_offset(offset: Vector3<i32>) -> Option<Self> {
+        let max = const { Self::MAX.offset() };
+        if offset.x <= max.x && offset.y <= max.y && offset.z <= max.z {
+            // SAFETY: `offset.x`, `offset.y`, and `offset.z` are all within range.
+            unsafe { Some(OctreeNodeIndex::from_offset_unchecked(offset)) }
+        } else {
+            None
+        }
+    }
+
+    const X_MASK: usize = match Self::LEVEL {
+        NodeLevel::Level0 => 0b100_100_100_100_100,
+        NodeLevel::Level1 => 0b100_100_100_100,
+        NodeLevel::Level2 => 0b100_100_100,
+        NodeLevel::Level3 => 0b100_100,
+        NodeLevel::Level4 => 0b100,
+        NodeLevel::Level5 => 0b0,
+    };
+
+    const Y_MASK: usize = match Self::LEVEL {
+        NodeLevel::Level0 => 0b010_010_010_010_010,
+        NodeLevel::Level1 => 0b010_010_010_010,
+        NodeLevel::Level2 => 0b010_010_010,
+        NodeLevel::Level3 => 0b010_010,
+        NodeLevel::Level4 => 0b010,
+        NodeLevel::Level5 => 0b0,
+    };
+
+    const Z_MASK: usize = match Self::LEVEL {
+        NodeLevel::Level0 => 0b001_001_001_001_001,
+        NodeLevel::Level1 => 0b001_001_001_001,
+        NodeLevel::Level2 => 0b001_001_001,
+        NodeLevel::Level3 => 0b001_001,
+        NodeLevel::Level4 => 0b001,
+        NodeLevel::Level5 => 0b0,
+    };
+
+    /// Create a node index from its positional offset relative to the start of the octree without
+    /// checking if it's valid.
+    ///
+    /// # Safety
+    ///
+    /// The offset must be in range (0, 0, 0) to [`MAX`](OctreeNodeIndex::MAX).
+    #[inline(always)]
+    pub const unsafe fn from_offset_unchecked(offset: Vector3<i32>) -> Self {
+        let [x, y, z] = offset.to_array();
+        let max = const { Self::MAX.offset() };
+
+        // SAFETY: `x`, `y`, and `z` are always in range per safety contract.
+        unsafe { hint::assert_unchecked(x <= max.x && y <= max.y && z <= max.z); }
+
+        let [x, y, z] = [x as usize, y as usize, z as usize];
+
+        // FIXME: use `deposit_bits` when it's stabilized
+        /*
+        let idx =
+            x.deposit_bits(Self::X_MASK) |
+            y.deposit_bits(Self::Y_MASK) |
+            z.deposit_bits(Self::Z_MASK);
+        */
+
+        #[expect(clippy::identity_op)]
+        let idx = match Self::LEVEL {
+            NodeLevel::Level0 =>
+                (x & 0b00001) << 2 |
+                (x & 0b00010) << 4 |
+                (x & 0b00100) << 6 |
+                (x & 0b01000) << 8 |
+                (x & 0b10000) << 10 |
+                (y & 0b00001) << 1 |
+                (y & 0b00010) << 3 |
+                (y & 0b00100) << 5 |
+                (y & 0b01000) << 7 |
+                (y & 0b10000) << 9 |
+                (z & 0b00001) << 0 |
+                (z & 0b00010) << 2 |
+                (z & 0b00100) << 4 |
+                (z & 0b01000) << 6 |
+                (z & 0b10000) << 8,
+
+            NodeLevel::Level1 =>
+                (x & 0b0001) << 2 |
+                (x & 0b0010) << 4 |
+                (x & 0b0100) << 6 |
+                (x & 0b1000) << 8 |
+                (y & 0b0001) << 1 |
+                (y & 0b0010) << 3 |
+                (y & 0b0100) << 5 |
+                (y & 0b1000) << 7 |
+                (z & 0b0001) << 0 |
+                (z & 0b0010) << 2 |
+                (z & 0b0100) << 4 |
+                (z & 0b1000) << 6,
+
+            NodeLevel::Level2 =>
+                (x & 0b001) << 2 |
+                (x & 0b010) << 4 |
+                (x & 0b100) << 6 |
+                (y & 0b001) << 1 |
+                (y & 0b010) << 3 |
+                (y & 0b100) << 5 |
+                (z & 0b001) << 0 |
+                (z & 0b010) << 2 |
+                (z & 0b100) << 4,
+
+            NodeLevel::Level3 =>
+                (x & 0b01) << 2 |
+                (x & 0b10) << 4 |
+                (y & 0b01) << 1 |
+                (y & 0b10) << 3 |
+                (z & 0b01) << 0 |
+                (z & 0b10) << 2,
+
+            NodeLevel::Level4 =>
+                (x & 0b1) << 2 |
+                (y & 0b1) << 1 |
+                (z & 0b1) << 0,
+
+            NodeLevel::Level5 => 0,
+        };
+
+        // SAFETY: The maximum possible value of `idx` is within the required range.
+        unsafe { OctreeNodeIndex::new_unchecked(idx) }
+    }
+
+    /// The index of this node in its octree along a [Z-order curve].
+    ///
+    /// Guaranteed to be in range 0–[`MAX`](OctreeNodeIndex::MAX).
+    ///
+    /// [Z-order curve]: https://en.wikipedia.org/wiki/Z-order_curve
+    #[inline(always)]
+    pub const fn idx(self) -> usize {
+        let idx = self.0 as usize;
+
+        // SAFETY: `idx` is always in range.
+        unsafe { hint::assert_unchecked(idx <= const { Self::MAX.0 as usize }); }
+
+        idx
+    }
+
+    /// The positional offset of this node relative to the start of the octree.
+    ///
+    /// Guaranteed to be from (0, 0, 0) to [`MAX`](OctreeNodeIndex::MAX).
+    #[inline(always)]
+    pub const fn offset(self) -> Vector3<i32> {
+        // FIXME: use `extract_bits` when it's stabilized
+        /*
+        let idx = self.idx() as u32;
+        Vector3::new(
+            idx.extract_bits(Self::X_MASK) as i32,
+            idx.extract_bits(Self::Y_MASK) as i32,
+            idx.extract_bits(Self::Z_MASK) as i32,
+        )
+        */
+
+        let idx = self.idx() as i32;
+
+        #[expect(clippy::identity_op)]
+        match Self::LEVEL {
+            NodeLevel::Level0 => Vector3::new(
+                (idx >> 2 & 0b00001) |
+                (idx >> 4 & 0b00010) |
+                (idx >> 6 & 0b00100) |
+                (idx >> 8 & 0b01000) |
+                (idx >> 10 & 0b10000),
+                (idx >> 1 & 0b00001) |
+                (idx >> 3 & 0b00010) |
+                (idx >> 5 & 0b00100) |
+                (idx >> 7 & 0b01000) |
+                (idx >> 9 & 0b10000),
+                (idx >> 0 & 0b00001) |
+                (idx >> 2 & 0b00010) |
+                (idx >> 4 & 0b00100) |
+                (idx >> 6 & 0b01000) |
+                (idx >> 8 & 0b10000),
+            ),
+
+            NodeLevel::Level1 => Vector3::new(
+                (idx >> 2 & 0b0001) |
+                (idx >> 4 & 0b0010) |
+                (idx >> 6 & 0b0100) |
+                (idx >> 8 & 0b1000),
+                (idx >> 1 & 0b0001) |
+                (idx >> 3 & 0b0010) |
+                (idx >> 5 & 0b0100) |
+                (idx >> 7 & 0b1000),
+                (idx >> 0 & 0b0001) |
+                (idx >> 2 & 0b0010) |
+                (idx >> 4 & 0b0100) |
+                (idx >> 6 & 0b1000),
+            ),
+
+            NodeLevel::Level2 => Vector3::new(
+                (idx >> 2 & 0b001) |
+                (idx >> 4 & 0b010) |
+                (idx >> 6 & 0b100),
+                (idx >> 1 & 0b001) |
+                (idx >> 3 & 0b010) |
+                (idx >> 5 & 0b100),
+                (idx >> 0 & 0b001) |
+                (idx >> 2 & 0b010) |
+                (idx >> 4 & 0b100),
+            ),
+
+            NodeLevel::Level3 => Vector3::new(
+                (idx >> 2 & 0b01) |
+                (idx >> 4 & 0b10),
+                (idx >> 1 & 0b01) |
+                (idx >> 3 & 0b10),
+                (idx >> 0 & 0b01) |
+                (idx >> 2 & 0b10),
+            ),
+
+            NodeLevel::Level4 => Vector3::new(
+                idx >> 2 & 0b1,
+                idx >> 1 & 0b1,
+                idx >> 0 & 0b1,
+            ),
+
+            NodeLevel::Level5 => Vector3::new(0, 0, 0),
+        }
+    }
+
+    /// Convert this node index into a voxel grid index.
+    #[inline(always)]
+    pub const fn to_voxel(self) -> VoxelGridIndex {
+        let idx = self.idx() * const { 8usize.pow(LEVEL as u32) };
+
+        // SAFETY: `idx` is always in range for a voxel grid index.
+        unsafe { VoxelGridIndex::new_unchecked(idx) }
+    }
+
+    /// Iterate over all node indices between two values, including both the start and end index.
+    pub fn iter_range_inclusive(self, last: Self) -> impl DoubleEndedIterator<Item = Self> +
+        ExactSizeIterator + FusedIterator + Clone
+    {
+        (Range { start: self.idx(), end: last.idx() + 1 }).into_iter().map(|idx| {
+            // SAFETY: All values of `idx` are in range for this type.
+            unsafe { OctreeNodeIndex::new_unchecked(idx) }
+        })
+    }
+
+    /// Iterate over all node indices, 0–[`MAX`](OctreeNodeIndex::MAX).
+    pub fn iter_all() -> impl DoubleEndedIterator<Item = Self> +
+        ExactSizeIterator + FusedIterator + Clone
+    {
+        OctreeNodeIndex::iter_range_inclusive(OctreeNodeIndex::MIN, OctreeNodeIndex::MAX)
+    }
+}
+
+impl<const LEVEL: usize> fmt::Display for OctreeNodeIndex<LEVEL> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        fmt::Display::fmt(&self.offset(), f)
+    }
+}
+
+impl<const LEVEL: usize> Vector for OctreeNodeIndex<LEVEL> {
+    type Element = i32;
+}
+
+impl<const LEVEL: usize> VectorSealed for OctreeNodeIndex<LEVEL> {
+    #[inline(always)]
+    fn min_impl(self, other: Self) -> Self {
+        let idx =
+            (self.idx() & Self::X_MASK).min(other.idx() & Self::X_MASK) |
+            (self.idx() & Self::Y_MASK).min(other.idx() & Self::Y_MASK) |
+            (self.idx() & Self::Z_MASK).min(other.idx() & Self::Z_MASK);
+
+        // SAFETY: The maximum possible value of `idx` is within the required range.
+        unsafe { OctreeNodeIndex::new_unchecked(idx) }
+    }
+
+    #[inline(always)]
+    fn max_impl(self, other: Self) -> Self {
+        let idx =
+            (self.idx() & Self::X_MASK).max(other.idx() & Self::X_MASK) |
+            (self.idx() & Self::Y_MASK).max(other.idx() & Self::Y_MASK) |
+            (self.idx() & Self::Z_MASK).max(other.idx() & Self::Z_MASK);
+
+        // SAFETY: The maximum possible value of `idx` is within the required range.
+        unsafe { OctreeNodeIndex::new_unchecked(idx) }
+    }
+}
+
+// SAFETY: `OctreeNodeIndex` is a `usize` that must be in range 0–[`MAX`](OctreeNodeIndex::MAX).
+unsafe impl<const LEVEL: usize> bytemuck::Contiguous for OctreeNodeIndex<LEVEL> {
+    type Int = usize;
+    const MIN_VALUE: usize = 0;
+    const MAX_VALUE: usize = Self::MAX.idx();
+}
+
+// SAFETY: `OctreeNodeIndex` is a `usize` that must be in range 0–[`MAX`](OctreeNodeIndex::MAX).
+unsafe impl<const LEVEL: usize> bytemuck::CheckedBitPattern for OctreeNodeIndex<LEVEL> {
+    type Bits = usize;
+    fn is_valid_bit_pattern(bits: &usize) -> bool { *bits <= Self::MAX.idx() }
+}
+
+seq_macro::seq!(N in 0..32_768 {
+    #[derive(
+        Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default,
+        bytemuck::NoUninit, bytemuck::CheckedBitPattern, bytemuck::Contiguous, bytemuck::Zeroable,
+    )]
+    #[repr(usize)]
+    enum ValidLevel0OctreeNodeIndex { #[default] #(_~N = N,)* }
+});
+
+impl fmt::Debug for ValidLevel0OctreeNodeIndex {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        fmt::Debug::fmt(&(*self as usize), f)
+    }
+}
+
+impl fmt::Display for ValidLevel0OctreeNodeIndex {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        fmt::Display::fmt(&(*self as usize), f)
+    }
+}
+
+/// A voxel's index within its grid.
 ///
 /// This value is a [`usize`] index guaranteed to be in range 0–32 767, representing a spatial
 /// offset of (0, 0, 0) to (31, 31, 31).
 ///
-/// The voxels in an octree are indexed along a [Z-order curve].
+/// The voxels in a grid are indexed along a [Z-order curve].
 ///
 /// [Z-order curve]: https://en.wikipedia.org/wiki/Z-order_curve
 #[derive(
@@ -346,36 +772,33 @@ impl VectorSealed for OctreePos {
     bytemuck::NoUninit, bytemuck::CheckedBitPattern, bytemuck::Zeroable,
 )]
 #[repr(transparent)]
-pub struct OctreeVoxelIndex(ValidOctreeVoxelIndex);
+pub struct VoxelGridIndex(OctreeNodeIndex<0>);
 
-impl OctreeVoxelIndex {
+impl VoxelGridIndex {
     /// The voxel index with a numeric value of 0 and a spatial offset of (0, 0, 0).
-    pub const MIN: Self = OctreeVoxelIndex::new_const::<0>();
+    pub const MIN: Self = VoxelGridIndex::new_const::<0>();
 
     /// The voxel index with a numeric value of 32 767 and a spatial offset of (31, 31, 31).
-    pub const MAX: Self = OctreeVoxelIndex::new_const::<32_767>();
+    pub const MAX: Self = VoxelGridIndex::new_const::<32_767>();
 
     /// Create a voxel index from a numeric value.
     ///
     /// Returns `None` if the index is outside range 0–32 767.
     pub const fn new(idx: usize) -> Option<Self> {
-        if idx < 32_768 {
-            // SAFETY: `idx` is in range 0–32 767.
-            unsafe { Some(OctreeVoxelIndex::new_unchecked(idx)) }
-        } else {
-            None
-        }
+        let Some(idx) = OctreeNodeIndex::new(idx) else { return None };
+        Some(VoxelGridIndex(idx))
     }
 
     /// Create a voxel index from a constant numeric value.
     ///
     /// Panics at compile-time if the constant numeric value is not a valid voxel index in range
     /// 0–32 767.
+    #[inline(always)]
     pub const fn new_const<const IDX: usize>() -> Self {
         const {
-            match OctreeVoxelIndex::new(IDX) {
-                Some(off) => off,
-                _ => panic!("invalid octree voxel index"),
+            match VoxelGridIndex::new(IDX) {
+                Some(idx) => idx,
+                _ => panic!("invalid voxel grid index"),
             }
         }
     }
@@ -385,26 +808,23 @@ impl OctreeVoxelIndex {
     /// # Safety
     ///
     /// `idx` must be in range 0–32 767.
+    #[inline(always)]
     pub const unsafe fn new_unchecked(idx: usize) -> Self {
         // SAFETY: Guaranteed by safety contract.
-        let idx = unsafe { mem::transmute::<usize, ValidOctreeVoxelIndex>(idx) };
-        OctreeVoxelIndex(idx)
+        let idx = unsafe { OctreeNodeIndex::new_unchecked(idx) };
+        VoxelGridIndex(idx)
     }
 
-    /// Create a voxel index from its positional offset relative to the start of the octree.
+    /// Create a voxel index from its positional offset relative to the start of the grid.
     ///
     /// Returns `None` if the offset is not in range (0, 0, 0) to (31, 31, 31).
     #[inline(always)]
     pub const fn from_offset(offset: Vector3<i32>) -> Option<Self> {
-        if offset.x < 32 && offset.y < 32 && offset.z < 32 {
-            // SAFETY: `offset.x`, `offset.y`, and `offset.z` are all within range 0–31.
-            unsafe { Some(OctreeVoxelIndex::from_offset_unchecked(offset)) }
-        } else {
-            None
-        }
+        let Some(idx) = OctreeNodeIndex::from_offset(offset) else { return None };
+        Some(VoxelGridIndex(idx))
     }
 
-    /// Create a voxel index from its positional offset relative to the start of the octree without
+    /// Create a voxel index from its positional offset relative to the start of the grid without
     /// checking if it's valid.
     ///
     /// # Safety
@@ -412,177 +832,73 @@ impl OctreeVoxelIndex {
     /// The offset must be in range (0, 0, 0) to (31, 31, 31).
     #[inline(always)]
     pub const unsafe fn from_offset_unchecked(offset: Vector3<i32>) -> Self {
-        let [x, y, z] = offset.to_array();
-        let [x, y, z] = [x as usize, y as usize, z as usize];
-
-        // FIXME: use `deposit_bits` when it's stabilized
-        /*
-        let idx =
-            x.deposit_bits(0b100_100_100_100_100) |
-            y.deposit_bits(0b010_010_010_010_010) |
-            z.deposit_bits(0b001_001_001_001_001);
-        */
-
-        #[expect(clippy::identity_op)]
-        let idx =
-            (z & 0b00001) << 0 |
-            (z & 0b00010) << 2 |
-            (z & 0b00100) << 4 |
-            (z & 0b01000) << 6 |
-            (z & 0b10000) << 8 |
-
-            (y & 0b00001) << 1 |
-            (y & 0b00010) << 3 |
-            (y & 0b00100) << 5 |
-            (y & 0b01000) << 7 |
-            (y & 0b10000) << 9 |
-
-            (x & 0b00001) << 2 |
-            (x & 0b00010) << 4 |
-            (x & 0b00100) << 6 |
-            (x & 0b01000) << 8 |
-            (x & 0b10000) << 10;
-
-        // SAFETY: The maximum possible value of `idx` is 2¹⁵ − 1 = 32 767 which is within the
-        // required range 0–32 767.
-        unsafe { OctreeVoxelIndex::new_unchecked(idx) }
+        // SAFETY: Guaranteed by safety contract.
+        let idx = unsafe { OctreeNodeIndex::from_offset_unchecked(offset) };
+        VoxelGridIndex(idx)
     }
 
-    /// The index of this voxel in its octree along a [Z-order curve].
+    /// The index of this voxel in its grid along a [Z-order curve].
     ///
     /// Guaranteed to be in range 0–32 767.
     ///
     /// [Z-order curve]: https://en.wikipedia.org/wiki/Z-order_curve
     #[inline(always)]
-    pub const fn idx(self) -> usize {
-        let idx = self.0 as usize;
+    pub const fn idx(self) -> usize { self.0.idx() }
 
-        // SAFETY: `idx` is always in range 0–32 767. This is already a strict soundness requirement
-        // here; we are just helping the optimizer a little.
-        unsafe { hint::assert_unchecked(idx < 32_768); }
-
-        idx
-    }
-
-    /// The positional offset of this voxel relative to the start of the octree.
+    /// The positional offset of this voxel relative to the start of the grid.
     ///
     /// Guaranteed to be from (0, 0, 0) to (31, 31, 31).
     #[inline(always)]
-    pub const fn offset(self) -> Vector3<i32> {
-        // FIXME: use `extract_bits` when it's stabilized
-        /*
-        let idx = self.idx() as u32;
-        Vector3::new(
-            idx.extract_bits(0b100_100_100_100_100) as i32,
-            idx.extract_bits(0b010_010_010_010_010) as i32,
-            idx.extract_bits(0b001_001_001_001_001) as i32,
-        )
-        */
+    pub const fn offset(self) -> Vector3<i32> { self.0.offset() }
 
-        let idx = self.idx() as i32;
+    /// Convert this voxel index into an octree node index at a specified node level.
+    #[inline(always)]
+    pub const fn to_node<const LEVEL: usize>(self) -> OctreeNodeIndex<LEVEL> {
+        _ = OctreeNodeIndex::<LEVEL>::LEVEL;
+        let idx = self.idx() / const { 8usize.pow(LEVEL as u32) };
 
-        #[expect(clippy::identity_op)]
-        Vector3::new(
-            (idx >> 2 & 0b00001) |
-            (idx >> 4 & 0b00010) |
-            (idx >> 6 & 0b00100) |
-            (idx >> 8 & 0b01000) |
-            (idx >> 10 & 0b10000),
-
-            (idx >> 1 & 0b00001) |
-            (idx >> 3 & 0b00010) |
-            (idx >> 5 & 0b00100) |
-            (idx >> 7 & 0b01000) |
-            (idx >> 9 & 0b10000),
-
-            (idx >> 0 & 0b00001) |
-            (idx >> 2 & 0b00010) |
-            (idx >> 4 & 0b00100) |
-            (idx >> 6 & 0b01000) |
-            (idx >> 8 & 0b10000),
-        )
+        // SAFETY: `idx` is in range for a node index at the specified level.
+        unsafe { OctreeNodeIndex::new_unchecked(idx) }
     }
 
     /// Iterate over all voxel indices between two values, including both the start and end index.
     pub fn iter_range_inclusive(self, last: Self) -> impl DoubleEndedIterator<Item = Self> +
         ExactSizeIterator + FusedIterator + Clone
     {
-        (Range { start: self.idx(), end: last.idx() + 1 }).into_iter().map(|idx| {
-            // SAFETY: All values of `idx` are in range for this type.
-            unsafe { OctreeVoxelIndex::new_unchecked(idx) }
-        })
+        self.0.iter_range_inclusive(last.0).map(VoxelGridIndex)
     }
 
     /// Iterate over all voxel indices, 0–32 767.
     pub fn iter_all() -> impl DoubleEndedIterator<Item = Self> +
         ExactSizeIterator + FusedIterator + Clone
     {
-        OctreeVoxelIndex::iter_range_inclusive(OctreeVoxelIndex::MIN, OctreeVoxelIndex::MAX)
+        OctreeNodeIndex::iter_all().map(VoxelGridIndex)
     }
 }
 
-impl fmt::Display for OctreeVoxelIndex {
+impl fmt::Display for VoxelGridIndex {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         fmt::Display::fmt(&self.offset(), f)
     }
 }
 
-impl Vector for OctreeVoxelIndex {
+impl Vector for VoxelGridIndex {
     type Element = i32;
 }
 
-impl VectorSealed for OctreeVoxelIndex {
+impl VectorSealed for VoxelGridIndex {
     #[inline(always)]
-    fn min_impl(self, other: Self) -> Self {
-        let idx =
-            (self.idx() & 0b100_100_100_100_100).min(other.idx() & 0b100_100_100_100_100) |
-            (self.idx() & 0b010_010_010_010_010).min(other.idx() & 0b010_010_010_010_010) |
-            (self.idx() & 0b001_001_001_001_001).min(other.idx() & 0b001_001_001_001_001);
-
-        // SAFETY: The maximum possible value of `idx` is 2¹⁵ − 1 = 32 767 which is within the
-        // required range 0–32 767.
-        unsafe { OctreeVoxelIndex::new_unchecked(idx) }
-    }
+    fn min_impl(self, other: Self) -> Self { VoxelGridIndex(self.0.min_impl(other.0)) }
 
     #[inline(always)]
-    fn max_impl(self, other: Self) -> Self {
-        let idx =
-            (self.idx() & 0b100_100_100_100_100).max(other.idx() & 0b100_100_100_100_100) |
-            (self.idx() & 0b010_010_010_010_010).max(other.idx() & 0b010_010_010_010_010) |
-            (self.idx() & 0b001_001_001_001_001).max(other.idx() & 0b001_001_001_001_001);
-
-        // SAFETY: The maximum possible value of `idx` is 2¹⁵ − 1 = 32 767 which is within the
-        // required range 0–32 767.
-        unsafe { OctreeVoxelIndex::new_unchecked(idx) }
-    }
+    fn max_impl(self, other: Self) -> Self { VoxelGridIndex(self.0.max_impl(other.0)) }
 }
 
-// SAFETY: `OctreeVoxelIndex` is a `usize` that must be in range 0–32 767.
-unsafe impl bytemuck::Contiguous for OctreeVoxelIndex {
+// SAFETY: `VoxelGridIndex` is a `usize` that must be in range 0–32 767.
+unsafe impl bytemuck::Contiguous for VoxelGridIndex {
     type Int = usize;
     const MIN_VALUE: usize = 0;
     const MAX_VALUE: usize = 32_767;
-}
-
-seq_macro::seq!(N in 0..32_768 {
-    #[derive(
-        Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default,
-        bytemuck::NoUninit, bytemuck::CheckedBitPattern, bytemuck::Contiguous, bytemuck::Zeroable,
-    )]
-    #[repr(usize)]
-    enum ValidOctreeVoxelIndex { #[default] #(_~N = N,)* }
-});
-
-impl fmt::Debug for ValidOctreeVoxelIndex {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        fmt::Debug::fmt(&(*self as usize), f)
-    }
-}
-
-impl fmt::Display for ValidOctreeVoxelIndex {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        fmt::Display::fmt(&(*self as usize), f)
-    }
 }
 
 /// The position of a voxel in the world.
@@ -612,7 +928,7 @@ impl VoxelPos {
 
     /// Convert this voxel position into an octree position and a voxel index.
     #[inline(always)]
-    pub const fn into_octree_index(self) -> (OctreePos, OctreeVoxelIndex) {
+    pub const fn into_octree_index(self) -> (OctreePos, VoxelGridIndex) {
         let [x, y, z] = self.coords.to_array();
         let [ox, oy, oz] = [x.div_euclid(32), y.div_euclid(32), z.div_euclid(32)];
         let [vx, vy, vz] = [x.rem_euclid(32), y.rem_euclid(32), z.rem_euclid(32)];
@@ -620,7 +936,7 @@ impl VoxelPos {
         let octree = OctreePos::new(ox, oy, oz);
 
         // SAFETY: `vx`, `vy`, and `vz` are all within range 0–31.
-        let voxel = unsafe { OctreeVoxelIndex::from_offset_unchecked(Vector3::new(vx, vy, vz)) };
+        let voxel = unsafe { VoxelGridIndex::from_offset_unchecked(Vector3::new(vx, vy, vz)) };
 
         (octree, voxel)
     }

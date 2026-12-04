@@ -4,8 +4,8 @@ use crate::{MaterialIndex, SignedDistance};
 /// An octree-sized terrain voxel grid with voxels in the game's data format.
 ///
 /// The grid is 32 × 32 × 32 and is indexed along a [Z-order curve]. To index into the grid, see
-/// [`OctreeVoxelIndex`](crate::OctreeVoxelIndex). The contained voxels may be invalid; for a voxel
-/// grid that's always valid, see [`ValidVoxelGrid`].
+/// [`VoxelGridIndex`](crate::VoxelGridIndex). The contained voxels may be invalid; for a voxel grid
+/// that's always valid, see [`ValidVoxelGrid`].
 ///
 /// This type is both [`Copy`] and quite large. Be careful with moving it by value.
 ///
@@ -106,8 +106,8 @@ macro_rules! include_voxel_grid {
 /// An octree-sized terrain voxel grid with valid voxels in the game's data format.
 ///
 /// The grid is 32 × 32 × 32 and is indexed along a [Z-order curve]. To index into the grid, see
-/// [`OctreeVoxelIndex`](crate::OctreeVoxelIndex). The contained voxels are guaranteed to be valid;
-/// for voxels that may be invalid, see [`VoxelGrid`].
+/// [`VoxelGridIndex`](crate::VoxelGridIndex). The contained voxels are guaranteed to be valid; for
+/// voxels that may be invalid, see [`VoxelGrid`].
 ///
 /// This type is both [`Copy`] and quite large. Be careful with moving it by value.
 ///
