@@ -1,5 +1,6 @@
 use std::fmt::{self, Debug};
 use fearless_simd::Level as SimdLevel;
+use fearless_simd_macros::simd;
 use crate::utils::simd::SimdExt;
 
 /// A zero-sized token type indicating the instruction set level available on the current CPU.
@@ -84,26 +85,32 @@ pub trait CpuDispatch {
 pub fn dispatch_cpu<R>(level: CpuLevel, dispatch: impl CpuDispatch<Output = R>) -> R {
     use SimdLevel::*;
 
+    #[simd]
+    #[inline(always)]
+    fn simd_dispatch<S: SimdExt, R>(simd: S, dispatch: impl CpuDispatch<Output = R>) -> R {
+        dispatch.dispatch(CpuImpl(simd))
+    }
+
     match level.simd {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        Sse2(simd) => dispatch.dispatch(CpuImpl(simd)),
+        Sse2(simd) => simd_dispatch(simd, dispatch),
 
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        Sse4_2(simd) => dispatch.dispatch(CpuImpl(simd)),
+        Sse4_2(simd) => simd_dispatch(simd, dispatch),
 
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        Avx2(simd) => dispatch.dispatch(CpuImpl(simd)),
+        Avx2(simd) => simd_dispatch(simd, dispatch),
 
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        Avx512(simd) => dispatch.dispatch(CpuImpl(simd)),
+        Avx512(simd) => simd_dispatch(simd, dispatch),
 
         #[cfg(target_arch = "aarch64")]
-        Neon(simd) => dispatch.dispatch(CpuImpl(simd)),
+        Neon(simd) => simd_dispatch(simd, dispatch),
 
         #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-        WasmSimd128(simd) => dispatch.dispatch(CpuImpl(simd)),
+        WasmSimd128(simd) => simd_dispatch(simd, dispatch),
 
-        _ => dispatch.dispatch(CpuImpl(fearless_simd::Fallback::new())),
+        _ => simd_dispatch(fearless_simd::Fallback::new(), dispatch),
     }
 }
 
