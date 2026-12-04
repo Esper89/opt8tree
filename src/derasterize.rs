@@ -534,12 +534,12 @@ macro_rules! impl_emit_depth {
 impl_emit_depth!(3 => level5: Level5Chunks, 2 => level4: Level4Chunks, 1 => level3: Level3Chunks);
 
 impl EmitDepth for MaxDepth<0> {
-    type Descend = AtDepth;
+    type Descend = !;
 
     #[inline(always)]
     fn descend<T, R>(
         self, val: T,
-        _: impl FnOnce(T, AtDepth) -> R,
+        _: impl FnOnce(T, !) -> R,
         done: impl FnOnce(T) -> R,
     ) -> R {
         done(val)
@@ -555,29 +555,23 @@ impl EmitDepth for MaxDepth<0> {
     }
 }
 
-#[derive(Copy, Clone)]
-enum AtDepth { }
-
-impl EmitDepth for AtDepth {
-    type Descend = AtDepth;
+impl EmitDepth for ! {
+    type Descend = !;
 
     #[inline(always)]
     fn descend<T, R>(
         self, _: T,
-        _: impl FnOnce(T, AtDepth) -> R,
+        _: impl FnOnce(T, !) -> R,
         _: impl FnOnce(T) -> R,
-    ) -> R {
-        match self { }
-    }
+    ) -> R { self }
 
     type LevelChunks<W: gnat::Nat> = gnat::lit!(0);
 
+    #[expect(clippy::explicit_auto_deref)]
     #[inline(always)]
     fn layer<'l, S: SimdExt>(
         &self, _: &'l OctreeLayers<S>,
-    ) -> &'l Arr<LayerChunk<S>, gnat::lit!(0)> {
-        match *self { }
-    }
+    ) -> &'l Arr<LayerChunk<S>, gnat::lit!(0)> { *self }
 }
 
 /// An octree buffer, typically allocated on the heap.
