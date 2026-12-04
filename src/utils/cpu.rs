@@ -1,5 +1,5 @@
 use std::fmt::{self, Debug};
-use fearless_simd::Level as SimdLevel;
+use fearless_simd::{ExtractToken, Level as SimdLevel};
 use fearless_simd_macros::simd;
 use crate::utils::simd::SimdExt;
 
@@ -9,7 +9,7 @@ use crate::utils::simd::SimdExt;
 /// implementing this trait, you will have to implement [`CpuDispatch`] and then call
 /// [`dispatch_cpu`] with a [`CpuLevel`].
 pub trait Cpu:
-    Copy + Debug + Send + Sync + 'static + seal_cpu::Sealed { }
+    Copy + Debug + Send + Sync + 'static + ExtractToken + seal_cpu::Sealed { }
 
 pub(crate) use seal_cpu::Sealed as CpuSealed;
 mod seal_cpu {
@@ -39,6 +39,11 @@ impl<S: SimdExt> Debug for CpuImpl<S> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         Debug::fmt(self.name(), f)
     }
+}
+
+impl<S: SimdExt> ExtractToken for CpuImpl<S> {
+    type S = S;
+    fn token(&self) -> S { self.0 }
 }
 
 /// A value indicating the instruction set level available on the current CPU.
