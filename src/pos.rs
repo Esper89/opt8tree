@@ -1,5 +1,5 @@
 use std::{fmt, hint, iter::FusedIterator, mem, range::Range};
-use crate::utils::{Vector3, Vector, VectorSealed};
+use crate::utils::{Vector3, Vector, VectorSealed, Aabb};
 
 /// The position of a batch in the world.
 ///
@@ -330,6 +330,20 @@ impl VectorSealed for OctreePos {
 
     fn max_impl(self, other: Self) -> Self {
         OctreePos { coords: self.coords.max_impl(other.coords) }
+    }
+}
+
+impl Aabb<OctreePos> {
+    /// Convert this axis-aligned bounding box of octree positions into an axis-aligned bounding box
+    /// of batch positions.
+    #[inline(always)]
+    pub const fn into_batches(self) -> Aabb<BatchPos> {
+        let (min, _) = self.min().into_batch_index();
+        let (max, _) = self.max().into_batch_index();
+
+        // SAFETY: `min` is still guaranteed to be no greater than `max`. `max` is still guaranteed
+        // to be no less than `min`.
+        unsafe { Aabb::new_unchecked(min, max) }
     }
 }
 
@@ -962,6 +976,20 @@ impl VectorSealed for VoxelPos {
     }
 }
 
+impl Aabb<VoxelPos> {
+    /// Convert this axis-aligned bounding box of voxel positions into an axis-aligned bounding box
+    /// of octree positions.
+    #[inline(always)]
+    pub const fn into_octrees(self) -> Aabb<OctreePos> {
+        let (min, _) = self.min().into_octree_index();
+        let (max, _) = self.max().into_octree_index();
+
+        // SAFETY: `min` is still guaranteed to be no greater than `max`. `max` is still guaranteed
+        // to be no less than `min`.
+        unsafe { Aabb::new_unchecked(min, max) }
+    }
+}
+
 /// The position of an object in the world, in the in-game Unity engine coordinate space.
 ///
 /// The unit is meters or voxels. In-game, these coordinates are relative to the Unity coordinate
@@ -1030,6 +1058,21 @@ impl VectorSealed for UnityPos {
 
     fn max_impl(self, other: Self) -> Self {
         UnityPos { coords: self.coords.max_impl(other.coords) }
+    }
+}
+
+impl Aabb<UnityPos> {
+    /// Convert this axis-aligned bounding box of Unity positions into an axis-aligned bounding box
+    /// of voxel positions.
+    ///
+    /// Returns `None` if the bounding box would be out of range for [`VoxelPos`].
+    pub const fn into_voxels(self) -> Option<Aabb<VoxelPos>> {
+        let (Some(min), _) = self.min().into_voxel_offset() else { return None };
+        let (Some(max), _) = self.max().into_voxel_offset() else { return None };
+
+        // SAFETY: `min` is still guaranteed to be no greater than `max`. `max` is still guaranteed
+        // to be no less than `min`.
+        unsafe { Some(Aabb::new_unchecked(min, max)) }
     }
 }
 

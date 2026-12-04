@@ -40,7 +40,7 @@ impl<T: Vector> Aabb<T> {
     /// Each coordinate of `min` must not be greater than the respective coordinate of `max`, and
     /// each coordinate of `max` must not be less than the respective coordinate of `min`.
     #[inline(always)]
-    pub unsafe fn new_unchecked(min: T, max: T) -> Self {
+    pub const unsafe fn new_unchecked(min: T, max: T) -> Self {
         Aabb { min, max }
     }
 
