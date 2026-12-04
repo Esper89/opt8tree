@@ -231,6 +231,7 @@ const _: () = {
     const fn assert_width<S: SimdExt>() {
         assert!(S::u8s::LEN == gnat::to_usize::<S::Width>().unwrap());
         assert!(gnat::to_usize::<S::Width>().unwrap().is_power_of_two());
+        assert!(gnat::to_usize::<S::Width>().unwrap() <= 64);
     }
 
     assert_width::<Fallback>();
