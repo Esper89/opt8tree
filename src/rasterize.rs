@@ -18,7 +18,7 @@ pub(crate) fn rasterize_method_impl(octree: &Octree) -> VoxelGrid {
     }
 
     let mut grid = VoxelGrid::EMPTY;
-    dispatch_cpu(const { CpuLevel::baseline() }, Rasterize(octree, &mut grid));
+    dispatch_cpu(CpuLevel::detect(), Rasterize(octree, &mut grid));
     grid
 }
 

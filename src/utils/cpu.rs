@@ -80,6 +80,7 @@ pub trait CpuDispatch {
 ///
 /// The provided function will be called at the specified instruction set level. In most cases,
 /// using this function will require implementing [`CpuDispatch`].
+#[inline(always)]
 pub fn dispatch_cpu<R>(level: CpuLevel, dispatch: impl CpuDispatch<Output = R>) -> R {
     use SimdLevel::*;
 

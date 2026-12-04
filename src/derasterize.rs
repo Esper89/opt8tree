@@ -23,7 +23,7 @@ pub(crate) fn derasterize_method_impl<O: OctreeBuffer<Alloc = alloc::Global>>(
         }
     }
 
-    dispatch_cpu(const { CpuLevel::baseline() }, Derasterize(voxels, alloc::Global))
+    dispatch_cpu(CpuLevel::detect(), Derasterize(voxels, alloc::Global))
 }
 
 // TODO: relax initialization requirement for deraster scratch
