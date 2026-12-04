@@ -79,6 +79,11 @@ impl<T: Vector> Clone for Aabb<T> { fn clone(&self) -> Self { *self } }
 // SAFETY: `Aabb` contains no padding.
 unsafe impl<T: Vector> bytemuck::NoUninit for Aabb<T> where T: bytemuck::NoUninit { }
 
+impl<T: Vector + ExtractToken> ExtractToken for Aabb<T> {
+    type S = T::S;
+    fn token(&self) -> T::S { self.min.token() }
+}
+
 /// A fixed-length [vector] in a coordinate space.
 ///
 /// [vector]: https://en.wikipedia.org/wiki/Euclidean_vector
@@ -139,6 +144,16 @@ impl<T: Element> Vector3<T> {
     /// Create a vector from the maximum coordinates of two vectors.
     #[inline(always)]
     pub fn max(self, other: Self) -> Self { self.max_impl(other) }
+
+    /// Create a vector by applying a function to each coordinate of this vector.
+    #[inline(always)]
+    pub fn map<U: Element>(self, mut f: impl FnMut(T) -> U) -> Vector3<U> {
+        Vector3 {
+            x: f(self.x),
+            y: f(self.y),
+            z: f(self.z),
+        }
+    }
 }
 
 impl<T: Element> Vector for Vector3<T> {
@@ -281,6 +296,11 @@ impl_ops_assign!(
     RemAssign::rem_assign, BitAndAssign::bitand_assign, BitOrAssign::bitor_assign,
     BitXorAssign::bitxor_assign, ShlAssign::shl_assign, ShrAssign::shr_assign,
 );
+
+impl<T: Element + ExtractToken> ExtractToken for Vector3<T> {
+    type S = T::S;
+    fn token(&self) -> T::S { self.x.token() }
+}
 
 /// An element of a vector.
 ///
