@@ -479,6 +479,7 @@ dependencies = [
  "fearless_simd_macros",
  "gnat",
  "log",
+ "num-traits",
  "opt8tree",
  "quick_cache",
  "rand 0.10.4",

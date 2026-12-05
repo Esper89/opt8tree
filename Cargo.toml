@@ -42,6 +42,7 @@ fearless_simd_macros = "0.1"
 gnat = { version = "0.1", features = ["macros", "std"] }
 quick_cache = "0.7"
 log = { version = "0.4", optional = true, features = ["alloc"] }
+num-traits = "0.2"
 seq-macro = "0.3"
 thiserror = "2.0"
 triomphe = "=0.1.17"

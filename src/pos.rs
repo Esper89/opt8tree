@@ -21,6 +21,12 @@ impl BatchPos {
     /// In-game, this is at (−2048.0, −3040.0, −2048.0) in Unity engine coordinates.
     pub const ORIGIN: Self = BatchPos::new(0, 0, 0);
 
+    /// The minimum possible batch position.
+    pub const MIN: Self = BatchPos::new(i32::MIN, i32::MIN, i32::MIN);
+
+    /// The maximum possible batch position.
+    pub const MAX: Self = BatchPos::new(i32::MAX, i32::MAX, i32::MAX);
+
     /// Create a batch position from its coordinates.
     pub const fn new(x: i32, y: i32, z: i32) -> Self {
         BatchPos { coords: Vector3::new(x, y, z) }
@@ -61,6 +67,14 @@ impl VectorSealed for BatchPos {
     fn max_impl(self, other: Self) -> Self {
         BatchPos { coords: self.coords.max_impl(other.coords) }
     }
+}
+
+impl From<BatchPos> for Vector3<i32> {
+    fn from(pos: BatchPos) -> Vector3<i32> { pos.coords }
+}
+
+impl From<Vector3<i32>> for BatchPos {
+    fn from(coords: Vector3<i32>) -> BatchPos { BatchPos { coords } }
 }
 
 /// An octree's index within a batch.
@@ -279,6 +293,12 @@ impl OctreePos {
     /// In-game, this is at (−2048.0, −3040.0, −2048.0) in Unity engine coordinates.
     pub const ORIGIN: Self = OctreePos::new(0, 0, 0);
 
+    /// The minimum possible octree position.
+    pub const MIN: Self = OctreePos::new(i32::MIN, i32::MIN, i32::MIN);
+
+    /// The maximum possible octree position.
+    pub const MAX: Self = OctreePos::new(i32::MAX, i32::MAX, i32::MAX);
+
     /// Create an octree position from its coordinates.
     pub const fn new(x: i32, y: i32, z: i32) -> Self {
         OctreePos { coords: Vector3::new(x, y, z) }
@@ -301,6 +321,7 @@ impl OctreePos {
     /// Apply a voxel index to this octree position to get a voxel position.
     ///
     /// Returns `None` if the voxel would be out of range for [`VoxelPos`].
+    #[inline(always)]
     pub const fn offset_voxel(self, voxel: VoxelGridIndex) -> Option<VoxelPos> {
         let [ox, oy, oz] = self.coords.to_array();
         let [vx, vy, vz] = voxel.offset().to_array();
@@ -310,6 +331,36 @@ impl OctreePos {
 
         let [x, y, z] = [x + vx, y + vy, z + vz];
         Some(VoxelPos::new(x, y, z))
+    }
+
+    /// Apply a voxel index to this octree position to get a voxel position, clamping each invalid
+    /// coordinate within range.
+    #[inline(always)]
+    pub const fn offset_voxel_saturating(self, voxel: VoxelGridIndex) -> VoxelPos {
+        let [ox, oy, oz] = self.coords.to_array();
+        let [vx, vy, vz] = voxel.offset().to_array();
+
+        let [x, y, z] = [ox.saturating_mul(32), oy.saturating_mul(32), oz.saturating_mul(32)];
+        let [x, y, z] = [x.saturating_add(vx), y.saturating_add(vy), z.saturating_add(vz)];
+        VoxelPos::new(x, y, z)
+    }
+
+    /// Clamp an axis-aligned bounding box of voxel positions to this octree to get the voxel grid
+    /// indices contained within both this octree and the input bounding box.
+    ///
+    /// Returns `None` if the input bounding box does not intersect with this octree.
+    #[inline(always)]
+    pub fn clamp_voxels(self, voxels: Aabb<VoxelPos>) -> Option<Aabb<VoxelGridIndex>> {
+        let octree_min = self.offset_voxel(VoxelGridIndex::MIN)?.coords;
+        let octree_max = self.offset_voxel(VoxelGridIndex::MAX)?.coords;
+
+        let min = voxels.min().coords.max(octree_min) - octree_min;
+        let max = voxels.max().coords.min(octree_max) - octree_min;
+
+        let min = VoxelGridIndex::from_offset(min)?;
+        let max = VoxelGridIndex::from_offset(max)?;
+
+        Some(Aabb::new(min).expand(max))
     }
 }
 
@@ -333,6 +384,16 @@ impl VectorSealed for OctreePos {
     }
 }
 
+impl From<OctreePos> for Vector3<i32> {
+    #[inline(always)]
+    fn from(pos: OctreePos) -> Vector3<i32> { pos.coords }
+}
+
+impl From<Vector3<i32>> for OctreePos {
+    #[inline(always)]
+    fn from(coords: Vector3<i32>) -> OctreePos { OctreePos { coords } }
+}
+
 impl Aabb<OctreePos> {
     /// Convert this axis-aligned bounding box of octree positions into an axis-aligned bounding box
     /// of batch positions.
@@ -341,9 +402,7 @@ impl Aabb<OctreePos> {
         let (min, _) = self.min().into_batch_index();
         let (max, _) = self.max().into_batch_index();
 
-        // SAFETY: `min` is still guaranteed to be no greater than `max`. `max` is still guaranteed
-        // to be no less than `min`.
-        unsafe { Aabb::new_unchecked(min, max) }
+        Aabb::new_unchecked(min, max)
     }
 }
 
@@ -465,32 +524,20 @@ impl<const LEVEL: usize> OctreeNodeIndex<LEVEL> {
         }
     }
 
-    const X_MASK: usize = match Self::LEVEL {
-        NodeLevel::Level0 => 0b100_100_100_100_100,
-        NodeLevel::Level1 => 0b100_100_100_100,
-        NodeLevel::Level2 => 0b100_100_100,
-        NodeLevel::Level3 => 0b100_100,
-        NodeLevel::Level4 => 0b100,
-        NodeLevel::Level5 => 0b0,
-    };
+    /// Create a node index from its positional offset relative to the start of the octree, clamping
+    /// each invalid coordinate within range.
+    #[inline(always)]
+    pub const fn from_offset_saturating(offset: Vector3<i32>) -> Self {
+        let min = const { Self::MIN.offset() };
+        let max = const { Self::MAX.offset() };
+        let x = if offset.x < min.x { min.x } else if offset.x > max.x { max.x } else { offset.x };
+        let y = if offset.y < min.y { min.y } else if offset.y > max.y { max.y } else { offset.y };
+        let z = if offset.z < min.z { min.z } else if offset.z > max.z { max.z } else { offset.z };
+        let offset = Vector3::new(x, y, z);
 
-    const Y_MASK: usize = match Self::LEVEL {
-        NodeLevel::Level0 => 0b010_010_010_010_010,
-        NodeLevel::Level1 => 0b010_010_010_010,
-        NodeLevel::Level2 => 0b010_010_010,
-        NodeLevel::Level3 => 0b010_010,
-        NodeLevel::Level4 => 0b010,
-        NodeLevel::Level5 => 0b0,
-    };
-
-    const Z_MASK: usize = match Self::LEVEL {
-        NodeLevel::Level0 => 0b001_001_001_001_001,
-        NodeLevel::Level1 => 0b001_001_001_001,
-        NodeLevel::Level2 => 0b001_001_001,
-        NodeLevel::Level3 => 0b001_001,
-        NodeLevel::Level4 => 0b001,
-        NodeLevel::Level5 => 0b0,
-    };
+        // SAFETY: `offset` was just clamped to be in range.
+        unsafe { OctreeNodeIndex::from_offset_unchecked(offset) }
+    }
 
     /// Create a node index from its positional offset relative to the start of the octree without
     /// checking if it's valid.
@@ -579,6 +626,33 @@ impl<const LEVEL: usize> OctreeNodeIndex<LEVEL> {
         // SAFETY: The maximum possible value of `idx` is within the required range.
         unsafe { OctreeNodeIndex::new_unchecked(idx) }
     }
+
+    pub(crate) const X_MASK: usize = match Self::LEVEL {
+        NodeLevel::Level0 => 0b100_100_100_100_100,
+        NodeLevel::Level1 => 0b100_100_100_100,
+        NodeLevel::Level2 => 0b100_100_100,
+        NodeLevel::Level3 => 0b100_100,
+        NodeLevel::Level4 => 0b100,
+        NodeLevel::Level5 => 0b0,
+    };
+
+    pub(crate) const Y_MASK: usize = match Self::LEVEL {
+        NodeLevel::Level0 => 0b010_010_010_010_010,
+        NodeLevel::Level1 => 0b010_010_010_010,
+        NodeLevel::Level2 => 0b010_010_010,
+        NodeLevel::Level3 => 0b010_010,
+        NodeLevel::Level4 => 0b010,
+        NodeLevel::Level5 => 0b0,
+    };
+
+    pub(crate) const Z_MASK: usize = match Self::LEVEL {
+        NodeLevel::Level0 => 0b001_001_001_001_001,
+        NodeLevel::Level1 => 0b001_001_001_001,
+        NodeLevel::Level2 => 0b001_001_001,
+        NodeLevel::Level3 => 0b001_001,
+        NodeLevel::Level4 => 0b001,
+        NodeLevel::Level5 => 0b0,
+    };
 
     /// The index of this node in its octree along a [Z-order curve].
     ///
@@ -685,6 +759,20 @@ impl<const LEVEL: usize> OctreeNodeIndex<LEVEL> {
 
         // SAFETY: `idx` is always in range for a voxel grid index.
         unsafe { VoxelGridIndex::new_unchecked(idx) }
+    }
+
+    /// Convert this node index into an axis-aligned bounding box of voxel grid indices.
+    #[inline(always)]
+    pub const fn to_voxel_aabb(self) -> Aabb<VoxelGridIndex> {
+        let min = self.idx() * const { 8usize.pow(LEVEL as u32) };
+        let max = min + const { 8usize.pow(LEVEL as u32) - 1 };
+
+        // SAFETY: `min` and `max` are always in range for a voxel grid index.
+        let (min, max) = unsafe {
+            (VoxelGridIndex::new_unchecked(min), VoxelGridIndex::new_unchecked(max))
+        };
+
+        Aabb::new_unchecked(min, max)
     }
 
     /// Iterate over all node indices between two values, including both the start and end index.
@@ -838,6 +926,13 @@ impl VoxelGridIndex {
         Some(VoxelGridIndex(idx))
     }
 
+    /// Create a voxel index from its positional offset relative to the start of the grid, clamping
+    /// each invalid coordinate within range.
+    #[inline(always)]
+    pub const fn from_offset_saturating(offset: Vector3<i32>) -> Self {
+        VoxelGridIndex(OctreeNodeIndex::from_offset_saturating(offset))
+    }
+
     /// Create a voxel index from its positional offset relative to the start of the grid without
     /// checking if it's valid.
     ///
@@ -935,6 +1030,12 @@ impl VoxelPos {
     /// In-game, this is at (−2048.0, −3040.0, −2048.0) in Unity engine coordinates.
     pub const ORIGIN: Self = VoxelPos::new(0, 0, 0);
 
+    /// The minimum possible voxel position.
+    pub const MIN: Self = VoxelPos::new(i32::MIN, i32::MIN, i32::MIN);
+
+    /// The maximum possible voxel position.
+    pub const MAX: Self = VoxelPos::new(i32::MAX, i32::MAX, i32::MAX);
+
     /// Create a voxel position from its coordinates.
     pub const fn new(x: i32, y: i32, z: i32) -> Self {
         VoxelPos { coords: Vector3::new(x, y, z) }
@@ -976,6 +1077,16 @@ impl VectorSealed for VoxelPos {
     }
 }
 
+impl From<VoxelPos> for Vector3<i32> {
+    #[inline(always)]
+    fn from(pos: VoxelPos) -> Vector3<i32> { pos.coords }
+}
+
+impl From<Vector3<i32>> for VoxelPos {
+    #[inline(always)]
+    fn from(coords: Vector3<i32>) -> VoxelPos { VoxelPos { coords } }
+}
+
 impl Aabb<VoxelPos> {
     /// Convert this axis-aligned bounding box of voxel positions into an axis-aligned bounding box
     /// of octree positions.
@@ -984,9 +1095,7 @@ impl Aabb<VoxelPos> {
         let (min, _) = self.min().into_octree_index();
         let (max, _) = self.max().into_octree_index();
 
-        // SAFETY: `min` is still guaranteed to be no greater than `max`. `max` is still guaranteed
-        // to be no less than `min`.
-        unsafe { Aabb::new_unchecked(min, max) }
+        Aabb::new_unchecked(min, max)
     }
 }
 
@@ -1048,7 +1157,7 @@ impl fmt::Display for UnityPos {
 }
 
 impl Vector for UnityPos {
-    type Element = i32;
+    type Element = f32;
 }
 
 impl VectorSealed for UnityPos {
@@ -1061,6 +1170,14 @@ impl VectorSealed for UnityPos {
     }
 }
 
+impl From<UnityPos> for Vector3<f32> {
+    fn from(pos: UnityPos) -> Vector3<f32> { pos.coords }
+}
+
+impl From<Vector3<f32>> for UnityPos {
+    fn from(coords: Vector3<f32>) -> UnityPos { UnityPos { coords } }
+}
+
 impl Aabb<UnityPos> {
     /// Convert this axis-aligned bounding box of Unity positions into an axis-aligned bounding box
     /// of voxel positions.
@@ -1070,9 +1187,7 @@ impl Aabb<UnityPos> {
         let (Some(min), _) = self.min().into_voxel_offset() else { return None };
         let (Some(max), _) = self.max().into_voxel_offset() else { return None };
 
-        // SAFETY: `min` is still guaranteed to be no greater than `max`. `max` is still guaranteed
-        // to be no less than `min`.
-        unsafe { Some(Aabb::new_unchecked(min, max)) }
+        Some(Aabb::new_unchecked(min, max))
     }
 }
 

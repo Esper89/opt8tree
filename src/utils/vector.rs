@@ -9,9 +9,6 @@ use crate::utils::simd::*;
 #[derive(Eq, PartialEq, Ord, PartialOrd, Hash, bytemuck::AnyBitPattern)]
 #[repr(C)]
 pub struct Aabb<T: Vector> {
-    // INVARIANT: Each coordinate of `min` is not greater than the respective coordinate of
-    // `max`, and each coordinate of `max` is not less than the respective coordinate of `min`.
-
     min: T,
     max: T,
 }
@@ -19,7 +16,7 @@ pub struct Aabb<T: Vector> {
 impl<T: Vector> Aabb<T> {
     /// Create an axis-aligned bounding box that contains a single point.
     #[inline(always)]
-    pub fn new(point: T) -> Self {
+    pub const fn new(point: T) -> Self {
         Aabb { min: point, max: point }
     }
 
@@ -35,12 +32,10 @@ impl<T: Vector> Aabb<T> {
     /// Create an axis-aligned bounding box from a minimum point and a maximum point without
     /// checking that the coordinates of the points are each in the right order.
     ///
-    /// # Safety
-    ///
     /// Each coordinate of `min` must not be greater than the respective coordinate of `max`, and
     /// each coordinate of `max` must not be less than the respective coordinate of `min`.
     #[inline(always)]
-    pub const unsafe fn new_unchecked(min: T, max: T) -> Self {
+    pub const fn new_unchecked(min: T, max: T) -> Self {
         Aabb { min, max }
     }
 
@@ -295,6 +290,26 @@ impl_ops_assign!(
     AddAssign::add_assign, SubAssign::sub_assign, MulAssign::mul_assign, DivAssign::div_assign,
     RemAssign::rem_assign, BitAndAssign::bitand_assign, BitOrAssign::bitor_assign,
     BitXorAssign::bitxor_assign, ShlAssign::shl_assign, ShrAssign::shr_assign,
+);
+
+macro_rules! impl_numtraits_simple_binary {
+    ($($tr:ident::$func:ident),* $(,)?) => {$(
+        impl<T: Element> num_traits::$tr for Vector3<T>
+        where T: num_traits::$tr {
+            #[inline(always)]
+            fn $func(&self, v: &Self) -> Self {
+                Vector3 {
+                    x: num_traits::$tr::$func(&self.x, &v.x),
+                    y: num_traits::$tr::$func(&self.y, &v.y),
+                    z: num_traits::$tr::$func(&self.z, &v.z),
+                }
+            }
+        }
+    )*};
+}
+impl_numtraits_simple_binary!(
+    SaturatingAdd::saturating_add, SaturatingSub::saturating_sub, SaturatingMul::saturating_mul,
+    WrappingAdd::wrapping_add, WrappingSub::wrapping_sub, WrappingMul::wrapping_mul,
 );
 
 impl<T: Element + ExtractToken> ExtractToken for Vector3<T> {
